@@ -66,6 +66,8 @@ var MAX_LOGOS = 50;
 // A new mark each time the TV comes on, written by the boot hook; the background picked for it.
 var SESSION_FILE = process.env.LIGHTKEEPER_SESSION || '/tmp/lightkeeper.session';
 var BG_SESSION = path.join(DATA, 'background-session.json');
+// A minute, for backgroundEvery: only the tests shorten it.
+var MINUTE = +process.env.LIGHTKEEPER_MINUTE || 60000;
 // The backgrounds the app carries, by id, from backgrounds/index.json.
 var PRESETS = (function () {
   try { return JSON.parse(fs.readFileSync(path.join(APP_DIR, 'backgrounds', 'index.json'), 'utf8')).map(function (b) { return b.id; }); }
@@ -137,6 +139,8 @@ var DEFAULTS = {
   myLogos: {},
   randomBackground: false,
   backgroundPool: null,
+  // Minutes between random pictures while the Home is on screen (#24); 0 is off, as up to 1.1.1.
+  backgroundEvery: 0,
   veil: 80,
   key: 'home',
   openAtPowerOn: true,
@@ -221,8 +225,8 @@ function saveConfig() {
   writeAtomic(CONFIG, JSON.stringify(config, null, 2) + '\n');
 }
 
-// What the Home and the page see: everything but the PIN.
-function publicConfig() {
+// What the Home and the page see: everything but the PIN. `turn`: a read of it, not a save (sessionBackground).
+function publicConfig(turn) {
   var c = copy(config);
   delete c.pin;
   c.pinSet = !!config.pin;
@@ -232,7 +236,7 @@ function publicConfig() {
   c.portTaken = portTaken;
   c.saverPausedUntil = saverUntil > Date.now() ? saverUntil : 0;
   c.started = STARTED;
-  c.backgroundNow = sessionBackground();
+  c.backgroundNow = sessionBackground(turn);
   c.inputStatus = inputStatus;
   c.appsGone = appsGone(config.tiles, appsCache);
   return c;
@@ -243,6 +247,8 @@ function publicConfig() {
  * the TV goes off and on again, and never the one of the time before. The boot hook
  * writes a new mark in SESSION_FILE then, and at a cold start; an update of the app
  * keeps it. Null when off, or with fewer than two to pick from: the Home shows the chosen one.
+ * With backgroundEvery, a read of the config (`turn`), the Home's every few seconds while it is
+ * on screen, also picks another once that many minutes have gone by since the last pick (#24).
  */
 function bgPool() {
   var all = PRESETS.concat(mineIds());
@@ -361,8 +367,11 @@ function pickBackground(pool, last, rnd) {
   return others[Math.floor((rnd || Math.random)() * others.length)];
 }
 
-var bgSession = null; // {mark, now}
-function sessionBackground() {
+// Whether the picture is due for a change, every `every` ms since `at`; a clock set back, or no `at`, makes it due.
+function bgDue(every, at, now) { return every > 0 && !(now - at >= 0 && now - at < every); }
+
+var bgSession = null; // {mark, now, at}
+function sessionBackground(turn) {
   if (!config.randomBackground) return null;
   var pool = bgPool();
   if (pool.length < 2) return null;
@@ -371,10 +380,12 @@ function sessionBackground() {
   }
   var mark = '';
   try { mark = fs.readFileSync(SESSION_FILE, 'utf8').trim(); } catch (e) {}
-  if (mark === bgSession.mark && pool.indexOf(bgSession.now) !== -1) return bgSession.now;
-  bgSession = { mark: mark, now: pickBackground(pool, bgSession.now) };
+  var kept = mark === bgSession.mark && pool.indexOf(bgSession.now) !== -1;
+  var turned = kept && !!turn && bgDue(config.backgroundEvery * MINUTE, bgSession.at, Date.now());
+  if (kept && !turned) return bgSession.now;
+  bgSession = { mark: mark, now: pickBackground(pool, bgSession.now), at: Date.now() };
   try { writeAtomic(BG_SESSION, JSON.stringify(bgSession) + '\n'); } catch (e) {}
-  log('background for this time the TV is on: ' + bgSession.now);
+  log((turned ? 'background after ' + config.backgroundEvery + ' min: ' : 'background for this time the TV is on: ') + bgSession.now);
   syncOwn();
   return bgSession.now;
 }
@@ -470,6 +481,7 @@ function validate(body, keyNames) {
     // One the app carries, or a picture uploaded.
     else if (k === 'preset') { if (PRESETS.indexOf(v) === -1 && mineIds().indexOf(v) === -1) return 'preset'; out[k] = v; }
     else if (k === 'randomBackground') { if (typeof v !== 'boolean') return 'randomBackground'; out[k] = v; }
+    else if (k === 'backgroundEvery') { if ([0, 1, 5, 10, 30, 60].indexOf(v) === -1) return 'backgroundEvery'; out[k] = v; }
     // The backgrounds a random pick may use, each once: the app's own and the pictures uploaded.
     else if (k === 'backgroundPool') {
       var ids = PRESETS.concat(mineIds());
@@ -1621,7 +1633,7 @@ function handle(req, res) {
   if (m === 'GET' && p === '/api/config') {
     // The apps asked again at most once a minute, and not waited for: Luna may be slow after power on.
     if (!appsAsked) { appsAsked = true; listApps(function () { appsAsked = false; }); }
-    var c = publicConfig();
+    var c = publicConfig(true);
     recheckKey();
     c.keyStatus = keyWord();
     return send(res, 200, c, { 'Access-Control-Allow-Origin': '*' });
@@ -1948,7 +1960,7 @@ function start() {
 }
 
 module.exports = { DEVICES: DEVICES, DEFAULTS: DEFAULTS, CATALOG: CATALOG, webUrl: webUrl, newer: newer, readManifest: readManifest, verifyIpk: verifyIpk, validate: validate, jpegSize: jpegSize, pngSize: pngSize, isLocal: isLocal, hostOk: hostOk,
-  applyKey: applyKey, iconFile: iconFile, appsGone: appsGone, pickBackground: pickBackground, appChoices: appChoices, openApps: openApps, fromHome: fromHome, keysOnTv: keysOnTv,
+  applyKey: applyKey, iconFile: iconFile, appsGone: appsGone, pickBackground: pickBackground, bgDue: bgDue, appChoices: appChoices, openApps: openApps, fromHome: fromHome, keysOnTv: keysOnTv,
   pinHash: pinHash, same: same, recheckEvery: recheckEvery, recheckDue: recheckDue,
   homeDevices: homeDevices, keyPresses: keyPresses, eventSize: eventSize, remoteWanted: remoteWanted };
 

@@ -99,6 +99,13 @@ assert.equal(s.validate({ backgroundPool: ['night', 'custom'] }, keys), 'backgro
 assert.deepEqual(s.validate({ backgroundPool: null }, keys), { backgroundPool: null });
 ['yes', 1].forEach(function (v) { assert.equal(s.validate({ randomBackground: v }, keys), 'randomBackground'); });
 [['nope'], ['night', 'night'], 'night', {}].forEach(function (v) { assert.equal(s.validate({ backgroundPool: v }, keys), 'backgroundPool', JSON.stringify(v)); });
+// Changed every few minutes as well (#24): off by default, at one of five intervals; due once the time has gone by,
+// or when the clock went back or the last pick has no time, as one 1.1.1 kept.
+assert.equal(s.DEFAULTS.backgroundEvery, 0);
+[0, 1, 5, 10, 30, 60].forEach(function (v) { assert.deepEqual(s.validate({ backgroundEvery: v }, keys), { backgroundEvery: v }); });
+[2, 15, 120, -1, 1.5, '5', null, true, [5]].forEach(function (v) { assert.equal(s.validate({ backgroundEvery: v }, keys), 'backgroundEvery', JSON.stringify(v)); });
+assert.ok(!s.bgDue(MIN, T, T + MIN - 1)); assert.ok(s.bgDue(MIN, T, T + MIN)); assert.ok(s.bgDue(MIN, T, T + 5 * HOUR));
+assert.ok(!s.bgDue(0, T, T + 5 * HOUR), 'off'); assert.ok(s.bgDue(MIN, T, T - 1), 'clock set back'); assert.ok(s.bgDue(MIN, undefined, T), 'no time');
 assert.equal(s.DEFAULTS.tvInput, false); // not among the TV's inputs until turned on
 assert.deepEqual(s.validate({ tvInput: true }, keys), { tvInput: true });
 ['true', 1, null].forEach(function (v) { assert.equal(s.validate({ tvInput: v }, keys), 'tvInput', JSON.stringify(v)); });
@@ -628,6 +635,30 @@ assert.deepEqual(chieste, [dove[0]]); assert.equal(fondi.document.body.style.bac
 copie[dove[0]] = true;
 fondi.sfondo(dove[0], dove[1]); // the copy made: shown from then on, also at power on
 assert.equal(fondi.document.body.style.backgroundImage, 'url(own/my-0123abcd.jpg)');
+// The Home reading its config: any change draws it all again, as up to 1.1.1, the picture with it. With the
+// background changed every few minutes, only another picture puts it on alone, before the caller hears,
+// as webOSRelaunch waits for it, and the tile selected stays (#24).
+var lette = { porta: 8090, shown: '', cfg: {}, letto: false, server: function () { return ''; }, localStorage: { setItem: function () {} },
+  tieni: function (k, v) { lette.tenuta = v; }, chiediAperte: function () {}, fondo: function (c) { return ['backgrounds/' + c.backgroundNow + '.jpg']; } };
+var risposta = '', fatti = [];
+lette.XMLHttpRequest = function () { var x = this; x.open = function () {}; x.send = function () { x.responseText = risposta; x.onload(); }; };
+lette.disegna = function () { fatti.push('disegna'); };
+lette.sfondo = function (u) { fatti.push(u); };
+vm.runInNewContext(homeHtml.slice(homeHtml.indexOf('// The config as JSON with the background'), homeHtml.indexOf('\n/*\n * When the server does not answer')), lette);
+function leggiCon(c) { fatti = []; risposta = JSON.stringify(c); lette.leggi(function () { fatti.push('cb'); }); return fatti; }
+var spento = { version: '9', veil: 80, randomBackground: true, backgroundEvery: 0, backgroundNow: 'night' };
+assert.deepEqual(leggiCon(spento), ['disegna', 'cb']);
+assert.deepEqual(leggiCon(spento), ['cb']);
+spento.backgroundNow = 'dawn';
+assert.deepEqual(leggiCon(spento), ['disegna', 'cb'], 'off: as up to 1.1.1');
+var acceso = { version: '9', veil: 80, randomBackground: true, backgroundEvery: 5, backgroundNow: 'dawn' };
+assert.deepEqual(leggiCon(acceso), ['disegna', 'cb'], 'turned on');
+acceso.backgroundNow = 'storm';
+assert.deepEqual(leggiCon(acceso), ['backgrounds/storm.jpg', 'cb'], 'only the picture');
+assert.equal(lette.cfg.backgroundNow, 'storm'); assert.equal(lette.shown, JSON.stringify(acceso)); assert.equal(lette.tenuta, lette.shown, 'kept for power on');
+assert.deepEqual(leggiCon(acceso), ['cb']);
+acceso.backgroundNow = 'night'; acceso.veil = 60;
+assert.deepEqual(leggiCon(acceso), ['disegna', 'cb'], 'with something else');
 // The tiles' icons from the server, kept by the Home as data: shown at once the next time, before
 // the server answers, and changed when the server's differs; not kept for the open apps' panel.
 // The server answers when told to (rispondi), with the icon given or none, as when it is not up.
@@ -1148,7 +1179,7 @@ function httpChecks() {
     if (i === steps.length) {
       child.removeAllListeners('exit');
       child.kill();
-      return portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { console.log('check: all good'); }); }); }); }); }); });
+      return portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { console.log('check: all good'); }); }); }); }); }); }); });
     }
     steps[i](function () { run(i + 1); });
   }
@@ -1694,3 +1725,111 @@ function remoteChecks(done) {
   run(0);
 }
 var PRESS_GAP_MS = 1600; // past the server's 1.5 s between two presses that open
+
+// The background changed every few minutes (#24), with minutes of 400 ms: only by the Home's reads of the
+// config, never twice in a row, the time of the last pick kept over a restart and a new one for each time the
+// TV is on; off, as in 1.1.1, the picture stays and the server's file is not even written again.
+function everyChecks(done) {
+  var server = path.join(__dirname, '..', 'app', 'service', 'server.js'), MINUTE = 400, PORT = 18790;
+  var eenv = {};
+  Object.keys(process.env).forEach(function (k) { eenv[k] = process.env[k]; });
+  eenv.LIGHTKEEPER_PORT = String(PORT);
+  eenv.LIGHTKEEPER_DATA = path.join(tmp, 'data-every');
+  eenv.LIGHTKEEPER_PORT_FILE = path.join(tmp, 'port-every');
+  eenv.LIGHTKEEPER_SESSION = path.join(tmp, 'session-every');
+  eenv.LIGHTKEEPER_OWN = path.join(tmp, 'own-every');
+  eenv.LIGHTKEEPER_MINUTE = String(MINUTE);
+  var bgFile = path.join(eenv.LIGHTKEEPER_DATA, 'background-session.json'), as111 = '{"mark":"on1","now":"night"}\n';
+  var mineA = 'my-0000000a', mineB = 'my-0000000b';
+  fs.mkdirSync(eenv.LIGHTKEEPER_DATA); fs.mkdirSync(path.join(eenv.LIGHTKEEPER_DATA, 'backgrounds'));
+  [[mineA, 'night'], [mineB, 'dawn']].forEach(function (m) {
+    fs.writeFileSync(path.join(eenv.LIGHTKEEPER_DATA, 'backgrounds', m[0] + '.jpg'), fs.readFileSync(path.join(__dirname, '..', 'app', 'backgrounds', m[1] + '.jpg')));
+  });
+  fs.writeFileSync(path.join(eenv.LIGHTKEEPER_DATA, 'config.json'), JSON.stringify({ randomBackground: true, backgroundPool: ['night', 'dawn', 'storm'], mine: [mineA, mineB] }));
+  fs.writeFileSync(eenv.LIGHTKEEPER_SESSION, 'on1\n');
+  fs.writeFileSync(bgFile, as111); // as 1.1.1 kept it, without the time of the pick
+  var child, logged, last;
+  function start(next) {
+    logged = '';
+    child = spawn(process.execPath, [server], { env: eenv, stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.on('data', function (d) { logged += d; });
+    child.on('exit', function (code) { console.error(logged); assert.fail('server exited ' + code); });
+    (function up(n) {
+      if (/ on port \d+/.test(logged)) return next();
+      if (!n) { console.error(logged); assert.fail('server not up'); }
+      setTimeout(function () { up(n - 1); }, 20);
+    })(150);
+  }
+  function stop() { child.removeAllListeners('exit'); child.kill(); }
+  function get(cb) { req('GET', '/api/config', { port: PORT }, function (st, j) { assert.equal(st, 200); cb(j.backgroundNow, j); }); }
+  function post(o, cb) {
+    req('POST', '/api/config', { port: PORT, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }, function (st, j) { cb(st, j && j.config); });
+  }
+  function later(cb) { setTimeout(cb, MINUTE + 50); }
+  function saved() { return JSON.parse(fs.readFileSync(bgFile, 'utf8')); }
+  var steps = [
+    start,
+    // Off, the default: the picture of this time the TV is on stays, however long the Home reads.
+    function (next) { get(function (now, c) {
+      assert.equal(c.backgroundEvery, 0); assert.equal(now, 'night');
+      later(function () { later(function () { get(function (now2) {
+        assert.equal(now2, 'night'); assert.equal(fs.readFileSync(bgFile, 'utf8'), as111, 'not written'); next(); }); }); });
+    }); },
+    function (next) { post({ backgroundEvery: 2 }, function (st) { assert.equal(st, 400); next(); }); },
+    // On: a save does not change it; the Home's next read does, as the last pick has no time.
+    function (next) { post({ backgroundEvery: 1 }, function (st, c) {
+      assert.equal(st, 200); assert.equal(c.backgroundEvery, 1); assert.equal(c.backgroundNow, 'night', 'not on a save');
+      get(function (now) {
+        assert.notEqual(now, 'night'); assert.equal(saved().now, now); assert.equal(typeof saved().at, 'number');
+        assert.ok(/background after 1 min: /.test(logged), logged);
+        last = now;
+        get(function (now2) { assert.equal(now2, last, 'not before the minute'); next(); });
+      });
+    }); },
+    // After each minute: a save leaves it, the Home's read changes it, never to the same one.
+    function (next) { (function round(n) {
+      if (!n) return next();
+      later(function () { post({ veil: 70 }, function (st, c) {
+        assert.equal(c.backgroundNow, last, 'not on a save');
+        get(function (now) { assert.notEqual(now, last); assert.equal(saved().now, now); last = now; round(n - 1); });
+      }); });
+    })(3); },
+    // A new time the TV is on, after the minute: one new picture, not two.
+    function (next) { later(function () {
+      fs.writeFileSync(eenv.LIGHTKEEPER_SESSION, 'on2\n');
+      get(function (now) {
+        assert.notEqual(now, last); assert.equal(saved().mark, 'on2'); last = now;
+        get(function (now2) { assert.equal(now2, last, 'one pick'); next(); });
+      });
+    }); },
+    // A restart of the server, as for an update: the same picture, the next one a minute after the last pick.
+    function (next) { stop(); start(function () { get(function (now) {
+      assert.equal(now, last, 'kept over a restart');
+      later(function () { get(function (now2) { assert.notEqual(now2, last); last = now2; next(); }); });
+    }); }); },
+    // Pictures of yours: the copy beside the Home follows each change.
+    function (next) { post({ backgroundPool: [mineA, mineB] }, function (st, c) {
+      var a = c.backgroundNow;
+      assert.ok(a === mineA || a === mineB, a);
+      owned([a], function () { later(function () { get(function (now) {
+        assert.equal(now, a === mineA ? mineB : mineA);
+        owned([now], next, eenv.LIGHTKEEPER_OWN, eenv.LIGHTKEEPER_DATA);
+      }); }); }, eenv.LIGHTKEEPER_OWN, eenv.LIGHTKEEPER_DATA);
+    }); },
+    // Fewer than two to pick from, or the random background off: none, whatever the time.
+    function (next) { post({ backgroundPool: ['night'] }, function (st, c) {
+      assert.equal(c.backgroundNow, null);
+      later(function () { get(function (now) { assert.equal(now, null); next(); }); });
+    }); },
+    function (next) { post({ backgroundPool: null, randomBackground: false }, function (st, c) {
+      assert.equal(c.backgroundNow, null); assert.equal(c.backgroundEvery, 1);
+      later(function () { get(function (now, c2) { assert.equal(now, null); assert.equal(c2.preset, 'godrevy'); next(); }); });
+    }); }
+  ];
+  function run(i) {
+    if (i < steps.length) return steps[i](function () { run(i + 1); });
+    stop();
+    done();
+  }
+  run(0);
+}

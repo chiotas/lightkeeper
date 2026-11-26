@@ -835,6 +835,15 @@ function premi(v) {
 
 document.addEventListener('visibilitychange', function () { if (!document.hidden) chiediCasa(); });
 
+// The config as JSON with the background shown now in place of its own.
+function senzaSfondo(c) {
+  var suo = c.backgroundNow;
+  c.backgroundNow = cfg.backgroundNow;
+  var j = JSON.stringify(c);
+  c.backgroundNow = suo;
+  return j;
+}
+
 /*
  * The config comes from the server on this TV, and is kept here so the Home
  * shows at once at power on, before the server is up. cb(answered).
@@ -853,6 +862,14 @@ function leggi(cb) {
       try { localStorage.setItem('port', String(porta)); } catch (e) {}
     }
     var j = JSON.stringify(c);
+    // Only another picture, every few minutes (#24): put on without drawing the rest again, so the tile selected stays.
+    if (j !== shown && c.backgroundEvery && senzaSfondo(c) === shown) {
+      shown = j;
+      cfg = c;
+      tieni('config', j);
+      var f = fondo(c);
+      sfondo(f[0], f[1]);
+    }
     if (j !== shown) {
       shown = j;
       cfg = c;

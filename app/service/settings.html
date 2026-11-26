@@ -400,6 +400,20 @@ footer a { color: var(--muted); }
         </div>
         <p class="note" id="random-note" aria-live="polite" hidden></p>
         <div class="row">
+          <label for="bg-every"><span data-t="bgEvery">Change it every few minutes</span><span class="sub" id="bg-every-sub"></span></label>
+          <input type="checkbox" class="switch" id="bg-every" role="switch">
+        </div>
+        <div class="row" id="bg-every-row" hidden>
+          <span class="label" id="l-every" data-t="bgEveryHow">Minutes between pictures</span>
+          <div class="seg" role="radiogroup" aria-labelledby="l-every">
+            <label><input type="radio" name="bgEvery" value="1"><span>1</span></label>
+            <label><input type="radio" name="bgEvery" value="5"><span>5</span></label>
+            <label><input type="radio" name="bgEvery" value="10"><span>10</span></label>
+            <label><input type="radio" name="bgEvery" value="30"><span>30</span></label>
+            <label><input type="radio" name="bgEvery" value="60"><span>60</span></label>
+          </div>
+        </div>
+        <div class="row">
           <span class="label" id="l-size" data-t="size">Size</span>
           <div class="seg" role="radiogroup" aria-labelledby="l-size">
             <label><input type="radio" name="size" value="1920" checked><span>Full HD · 1920</span></label>
@@ -601,6 +615,8 @@ footer a { color: var(--muted); }
       showLede: 'Logos are drawn in white; an app without one shows its own icon from the TV. Inputs show the device you pick.',
       randomBg: 'Random each time the TV turns on', randomBgLede: 'One of the pictures ticked above, never the same twice in a row.',
       randomNow: 'This time: ', randomFew: 'Tick at least two pictures: until then the Home shows ',
+      bgEvery: 'Change it every few minutes', bgEveryLede: 'While the Home is on screen, another of the pictures ticked above.',
+      bgEveryNeeds: 'Turn on Random each time the TV turns on and tick at least two pictures first.', bgEveryHow: 'Minutes between pictures',
       yours: 'Your picture', yoursShort: 'Yours', removeOne: 'Remove ', removeAsk: 'Remove ',
       spaceMine: 'Your pictures: ', spaceNone: 'No pictures of yours yet', spaceFree: ' free on the TV',
       noSpace: 'Not saved: the TV would have less than ', noSpaceEnd: ' free. Remove a picture first.', yoursBy: 'uploaded from this page', rights: 'all rights reserved', pd: 'public domain',
@@ -1530,6 +1546,13 @@ footer a { color: var(--muted); }
       }
       box.appendChild(tile);
     });
+    // Every few minutes (#24): with a random background and two pictures at least to pick from.
+    var every = cfg.backgroundEvery || 0, can = random && picks.length >= 2;
+    $('bg-every').checked = !!every && can;
+    $('bg-every').disabled = !can;
+    $('bg-every-sub').textContent = can ? t.bgEveryLede : t.bgEveryNeeds;
+    $('bg-every-row').hidden = !every || !can;
+    radios('bgEvery', String(every), function (v) { save({ backgroundEvery: +v }, renderBg); });
     var note = $('random-note');
     note.hidden = !random;
     if (random) {
@@ -1622,6 +1645,7 @@ footer a { color: var(--muted); }
     });
   };
   $('random-bg').onchange = function () { save({ randomBackground: this.checked }, renderBg); };
+  $('bg-every').onchange = function () { save({ backgroundEvery: this.checked ? 5 : 0 }, renderBg); };
   $('veil').oninput = preview;
   $('veil').onchange = function () { save({ veil: +this.value }); };
 
