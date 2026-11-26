@@ -248,7 +248,10 @@ function publicConfig(turn) {
  * writes a new mark in SESSION_FILE then, and at a cold start; an update of the app
  * keeps it. Null when off, or with fewer than two to pick from: the Home shows the chosen one.
  * With backgroundEvery, a read of the config (`turn`), the Home's every few seconds while it is
- * on screen, also picks another once that many minutes have gone by since the last pick (#24).
+ * on screen, also picks another once that many minutes have gone by since the last pick (#24):
+ * one the Home can show at once at power on, the app's own or a picture of yours with its copy
+ * (syncOwn), so with too little room for every copy the others are left out. Such a change
+ * writes only BG_SESSION: no copy, and no line in the log, which only the boot hook trims.
  */
 function bgPool() {
   var all = PRESETS.concat(mineIds());
@@ -305,8 +308,9 @@ function ownPath(id) { return path.join(OWN, id + '.jpg'); }
 
 function syncOwn() {
   freeSpace(function (free) {
-    var b = config.background;
-    var want = [b.custom ? b.id : null, sessionBackground()].filter(function (id, i, all) {
+    var b = config.background, now = sessionBackground();
+    // Changed every few minutes: a copy of each picture of yours that may come, made once, so a change writes none (#24).
+    var want = [b.custom ? b.id : null, now].concat(now && config.backgroundEvery > 0 ? bgPool() : []).filter(function (id, i, all) {
       return MINE_ID.test(id || '') && all.indexOf(id) === i && fs.existsSync(minePath(id));
     });
     try {
@@ -383,11 +387,16 @@ function sessionBackground(turn) {
   var kept = mark === bgSession.mark && pool.indexOf(bgSession.now) !== -1;
   var turned = kept && !!turn && bgDue(config.backgroundEvery * MINUTE, bgSession.at, Date.now());
   if (kept && !turned) return bgSession.now;
-  bgSession = { mark: mark, now: pickBackground(pool, bgSession.now), at: Date.now() };
+  var next = turned ? pickBackground([bgSession.now].concat(pool.filter(function (id) {
+    return id !== bgSession.now && (!MINE_ID.test(id) || fs.existsSync(ownPath(id)));
+  })), bgSession.now) : pickBackground(pool, bgSession.now);
+  if (!next) return bgSession.now; // none ready to come
+  bgSession = { mark: mark, now: next, at: Date.now() };
   try { writeAtomic(BG_SESSION, JSON.stringify(bgSession) + '\n'); } catch (e) {}
-  log((turned ? 'background after ' + config.backgroundEvery + ' min: ' : 'background for this time the TV is on: ') + bgSession.now);
+  if (turned) return next;
+  log('background for this time the TV is on: ' + next);
   syncOwn();
-  return bgSession.now;
+  return next;
 }
 
 /*

@@ -1767,6 +1767,27 @@ function everyChecks(done) {
   }
   function later(cb) { setTimeout(cb, MINUTE + 50); }
   function saved() { return JSON.parse(fs.readFileSync(bgFile, 'utf8')); }
+  var own = eenv.LIGHTKEEPER_OWN, dfFree = path.join(tmp, 'df-free');
+  // The copies for the Home, each with its inode and time: a copy written again, or taken away and made anew, changes them.
+  function copies() {
+    return (fs.existsSync(own) ? fs.readdirSync(own) : []).sort().map(function (f) { var st = fs.statSync(path.join(own, f)); return f + ' ' + st.ino + ' ' + st.mtime.getTime(); });
+  }
+  function lines(re) { return logged.split('\n').filter(function (l) { return re.test(l); }).length; }
+  // `n` changes, each a minute after the last, never to the same one nor to `never`; then no copy written, no line logged.
+  function changes(n, never, next) {
+    var before = copies(), logLines = lines(/background|copy/);
+    (function round(k) {
+      if (!k) {
+        assert.deepEqual(copies(), before, 'no copy written');
+        assert.equal(lines(/background|copy/), logLines, 'nothing logged: ' + logged);
+        return next();
+      }
+      later(function () { get(function (now) {
+        assert.notEqual(now, last); assert.notEqual(now, never); assert.equal(saved().now, now); last = now;
+        setTimeout(function () { round(k - 1); }, 100); // time for a copy, were one made
+      }); });
+    })(n);
+  }
   var steps = [
     start,
     // Off, the default: the picture of this time the TV is on stays, however long the Home reads.
@@ -1781,7 +1802,6 @@ function everyChecks(done) {
       assert.equal(st, 200); assert.equal(c.backgroundEvery, 1); assert.equal(c.backgroundNow, 'night', 'not on a save');
       get(function (now) {
         assert.notEqual(now, 'night'); assert.equal(saved().now, now); assert.equal(typeof saved().at, 'number');
-        assert.ok(/background after 1 min: /.test(logged), logged);
         last = now;
         get(function (now2) { assert.equal(now2, last, 'not before the minute'); next(); });
       });
@@ -1807,23 +1827,43 @@ function everyChecks(done) {
       assert.equal(now, last, 'kept over a restart');
       later(function () { get(function (now2) { assert.notEqual(now2, last); last = now2; next(); }); });
     }); }); },
-    // Pictures of yours: the copy beside the Home follows each change.
-    function (next) { post({ backgroundPool: [mineA, mineB] }, function (st, c) {
-      var a = c.backgroundNow;
-      assert.ok(a === mineA || a === mineB, a);
-      owned([a], function () { later(function () { get(function (now) {
-        assert.equal(now, a === mineA ? mineB : mineA);
-        owned([now], next, eenv.LIGHTKEEPER_OWN, eenv.LIGHTKEEPER_DATA);
-      }); }); }, eenv.LIGHTKEEPER_OWN, eenv.LIGHTKEEPER_DATA);
+    // Pictures of yours: a copy of each that may come, made once; the changes after it write none and log nothing.
+    function (next) { post({ backgroundPool: [mineA, mineB, 'storm'] }, function (st, c) {
+      last = c.backgroundNow;
+      owned([mineA, mineB], function () { changes(5, null, next); }, own, eenv.LIGHTKEEPER_DATA);
     }); },
+    // Room for one copy only, the 39 KB one: the other is left out of the changes, and its line logged
+    // when the copies are made, not at each change. Off, the copies of the others go.
+    function (next) { post({ randomBackground: false }, function () { owned([], function () {
+      fs.writeFileSync(dfFree, String(64 * 1024 + 50)); // KB: 50 over the margin
+      post({ randomBackground: true }, function () { owned([mineA], function () {
+        setTimeout(function () {
+          var said = lines(/no copy of my-0000000b for the Home/);
+          assert.ok(said >= 1, logged);
+          changes(4, mineB, function () {
+            assert.equal(lines(/no copy of my-0000000b for the Home/), said);
+            fs.writeFileSync(dfFree, '10485760');
+            post({ backgroundEvery: 0 }, function (st, c) { owned([c.backgroundNow].filter(function (b) { return b === mineA; }), next, own, eenv.LIGHTKEEPER_DATA); });
+          });
+        }, 200);
+      }, own, eenv.LIGHTKEEPER_DATA); });
+    }, own, eenv.LIGHTKEEPER_DATA); }); },
+    function (next) { post({ backgroundEvery: 1 }, function () { next(); }); },
     // Fewer than two to pick from, or the random background off: none, whatever the time.
     function (next) { post({ backgroundPool: ['night'] }, function (st, c) {
       assert.equal(c.backgroundNow, null);
       later(function () { get(function (now) { assert.equal(now, null); next(); }); });
     }); },
-    function (next) { post({ backgroundPool: null, randomBackground: false }, function (st, c) {
-      assert.equal(c.backgroundNow, null); assert.equal(c.backgroundEvery, 1);
-      later(function () { get(function (now, c2) { assert.equal(now, null); assert.equal(c2.preset, 'godrevy'); next(); }); });
+    // The random background off with the minutes left at 5: nothing changes, nothing is copied or written.
+    function (next) { post({ backgroundPool: null, randomBackground: false, backgroundEvery: 5 }, function (st, c) {
+      assert.equal(c.backgroundNow, null); assert.equal(c.backgroundEvery, 5);
+      owned([], function () {
+        var file = fs.readFileSync(bgFile, 'utf8');
+        later(function () { get(function (now, c2) {
+          assert.equal(now, null); assert.equal(c2.preset, 'godrevy'); assert.equal(fs.readFileSync(bgFile, 'utf8'), file);
+          owned([], next, own, eenv.LIGHTKEEPER_DATA);
+        }); });
+      }, own, eenv.LIGHTKEEPER_DATA);
     }); }
   ];
   function run(i) {
