@@ -177,6 +177,8 @@ select option, select optgroup { background: var(--raised); color: var(--ink); }
 .seg input:checked + span { background: var(--ink); color: var(--ground); }
 .seg input:focus + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .seg input:focus:not(:focus-visible) + span { outline: none; }
+/* Six choices in a row: narrower, to fit a phone 320 px wide. */
+#bg-every-row .seg span { padding: 0 13px; }
 
 .switch { -webkit-appearance: none; appearance: none; position: relative; width: 56px; height: 32px; border-radius: 16px;
   background: rgba(244, 241, 236, .2); cursor: pointer; transition: background-color .2s; -webkit-flex-shrink: 0; flex-shrink: 0; }
@@ -406,6 +408,7 @@ footer a { color: var(--muted); }
         <div class="row" id="bg-every-row" hidden>
           <span class="label" id="l-every" data-t="bgEveryHow">Minutes between pictures</span>
           <div class="seg" role="radiogroup" aria-labelledby="l-every">
+            <label><input type="radio" name="bgEvery" value="0.5"><span>30 s</span></label>
             <label><input type="radio" name="bgEvery" value="1"><span>1</span></label>
             <label><input type="radio" name="bgEvery" value="5"><span>5</span></label>
             <label><input type="radio" name="bgEvery" value="10"><span>10</span></label>

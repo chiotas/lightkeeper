@@ -139,7 +139,8 @@ var DEFAULTS = {
   myLogos: {},
   randomBackground: false,
   backgroundPool: null,
-  // Minutes between random pictures while the Home is on screen (#24); 0 is off, as up to 1.1.1.
+  // Minutes between random pictures while the Home is on screen (#24); 0 is off, as up to 1.1.1,
+  // and 0.5 is thirty seconds.
   backgroundEvery: 0,
   veil: 80,
   key: 'home',
@@ -490,7 +491,7 @@ function validate(body, keyNames) {
     // One the app carries, or a picture uploaded.
     else if (k === 'preset') { if (PRESETS.indexOf(v) === -1 && mineIds().indexOf(v) === -1) return 'preset'; out[k] = v; }
     else if (k === 'randomBackground') { if (typeof v !== 'boolean') return 'randomBackground'; out[k] = v; }
-    else if (k === 'backgroundEvery') { if ([0, 1, 5, 10, 30, 60].indexOf(v) === -1) return 'backgroundEvery'; out[k] = v; }
+    else if (k === 'backgroundEvery') { if ([0, 0.5, 1, 5, 10, 30, 60].indexOf(v) === -1) return 'backgroundEvery'; out[k] = v; }
     // The backgrounds a random pick may use, each once: the app's own and the pictures uploaded.
     else if (k === 'backgroundPool') {
       var ids = PRESETS.concat(mineIds());

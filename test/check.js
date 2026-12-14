@@ -99,12 +99,13 @@ assert.equal(s.validate({ backgroundPool: ['night', 'custom'] }, keys), 'backgro
 assert.deepEqual(s.validate({ backgroundPool: null }, keys), { backgroundPool: null });
 ['yes', 1].forEach(function (v) { assert.equal(s.validate({ randomBackground: v }, keys), 'randomBackground'); });
 [['nope'], ['night', 'night'], 'night', {}].forEach(function (v) { assert.equal(s.validate({ backgroundPool: v }, keys), 'backgroundPool', JSON.stringify(v)); });
-// Changed every few minutes as well (#24): off by default, at one of five intervals; due once the time has gone by,
+// Changed every few minutes as well (#24): off by default, at one of six intervals, the shortest thirty seconds; due once the time has gone by,
 // or when the clock went back or the last pick has no time, as one 1.1.1 kept.
 assert.equal(s.DEFAULTS.backgroundEvery, 0);
-[0, 1, 5, 10, 30, 60].forEach(function (v) { assert.deepEqual(s.validate({ backgroundEvery: v }, keys), { backgroundEvery: v }); });
-[2, 15, 120, -1, 1.5, '5', null, true, [5]].forEach(function (v) { assert.equal(s.validate({ backgroundEvery: v }, keys), 'backgroundEvery', JSON.stringify(v)); });
+[0, 0.5, 1, 5, 10, 30, 60].forEach(function (v) { assert.deepEqual(s.validate({ backgroundEvery: v }, keys), { backgroundEvery: v }); });
+[2, 15, 120, -1, 1.5, 0.25, '0.5', '5', null, true, [5]].forEach(function (v) { assert.equal(s.validate({ backgroundEvery: v }, keys), 'backgroundEvery', JSON.stringify(v)); });
 assert.ok(!s.bgDue(MIN, T, T + MIN - 1)); assert.ok(s.bgDue(MIN, T, T + MIN)); assert.ok(s.bgDue(MIN, T, T + 5 * HOUR));
+assert.ok(!s.bgDue(0.5 * MIN, T, T + MIN / 2 - 1), 'thirty seconds'); assert.ok(s.bgDue(0.5 * MIN, T, T + MIN / 2), 'thirty seconds');
 assert.ok(!s.bgDue(0, T, T + 5 * HOUR), 'off'); assert.ok(s.bgDue(MIN, T, T - 1), 'clock set back'); assert.ok(s.bgDue(MIN, undefined, T), 'no time');
 assert.equal(s.DEFAULTS.tvInput, false); // not among the TV's inputs until turned on
 assert.deepEqual(s.validate({ tvInput: true }, keys), { tvInput: true });
@@ -1797,6 +1798,7 @@ function everyChecks(done) {
         assert.equal(now2, 'night'); assert.equal(fs.readFileSync(bgFile, 'utf8'), as111, 'not written'); next(); }); }); });
     }); },
     function (next) { post({ backgroundEvery: 2 }, function (st) { assert.equal(st, 400); next(); }); },
+    function (next) { post({ backgroundEvery: 0.5 }, function (st, c) { assert.equal(st, 200); assert.equal(c.backgroundEvery, 0.5); assert.equal(c.backgroundNow, 'night', 'not on a save'); next(); }); },
     // On: a save does not change it; the Home's next read does, as the last pick has no time.
     function (next) { post({ backgroundEvery: 1 }, function (st, c) {
       assert.equal(st, 200); assert.equal(c.backgroundEvery, 1); assert.equal(c.backgroundNow, 'night', 'not on a save');
