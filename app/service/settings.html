@@ -1651,7 +1651,7 @@ footer a { color: var(--muted); }
       return;
     }
     // Alone, it says why in the status, as always; in a batch the reason waits for the end.
-    // Out of space, those after it would be refused too.
+    // Out of space, those after it would be refused too; with no answer from the TV, each would wait for its own.
     function fail(msg, stop) {
       if (total > 1) failed.push(f.name + ': ' + msg); else status(msg, true);
       if (stop) queue = [];
@@ -1660,9 +1660,9 @@ footer a { color: var(--muted); }
     status(sending());
     resize(f, job[1], function (blob) {
       if (!blob) return fail(t.notImage);
-      api('POST', '/api/background', blob, function (r, raw) {
+      api('POST', '/api/background', blob, function (r, raw, st) {
         if (raw && raw.error === 'space') return fail(t.noSpace + mb(raw.keepFree) + t.noSpaceEnd, true);
-        if (!r) return fail(t.notSaved + ((raw && raw.error) || t.offline));
+        if (!r) return fail(t.notSaved + ((raw && raw.error) || t.offline), !st);
         cfg = r.config;
         added++;
         renderBg();

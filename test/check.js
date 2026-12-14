@@ -1211,7 +1211,7 @@ function batchChecks(done) {
   }
   // What the page did, in order; the questions it asked and their answer; and the work it waits for: when
   // none is left, it has finished with the files chosen.
-  var did = [], asked = [], yes = true, flying = 0, busy = 0, ended = null;
+  var did = [], asked = [], yes = true, down = false, flying = 0, busy = 0, ended = null;
   function during(run) {
     busy++;
     return function () { run.apply(null, arguments); if (!--busy && ended) { var cb = ended; ended = null; cb(); } };
@@ -1241,6 +1241,7 @@ function batchChecks(done) {
         x.send = function (body) {
           did.push(x.m + ' ' + x.u.replace(/my-[0-9a-f]{8}/, 'ID') + (body ? ' ' + body.length : ''));
           assert.equal(flying++, 0, 'one request at a time');
+          if (down) return setImmediate(during(function () { flying--; x.onerror(); })); // the TV does not answer
           req(x.m, x.u, { port: PORT, headers: headers, body: body }, during(function (st, j, h, raw) {
             flying--;
             if (x.upload.onprogress) x.upload.onprogress({ lengthComputable: true, loaded: 1, total: 1 });
@@ -1330,6 +1331,18 @@ function batchChecks(done) {
         assert.deepEqual(did, ['size 1920'].concat(goes('Sending 1 of 4… ', 'a.jpg', night.length),
           ['status Sending 2 of 4… ', 'resize big.jpg 1920', 'POST /api/background ' + jpeg.length, 'status Sending 2 of 4… 100%', 'status Saved', 'fades']));
         note('1 of 4 pictures added.\nbig.jpg: ' + NO_SPACE + '\n2 not sent.', 'note err');
+        config(function (c) { assert.equal(c.mine.length, 4); next(); });
+      });
+    },
+    // The TV stops answering at the first of three: the other two are not sent to wait for the same, two minutes each.
+    function (next) {
+      var first = pic('a.jpg', night);
+      first.meanwhile = function () { down = true; };
+      did = [];
+      pick('file', [first, pic('c.jpg', dawn), pic('d.jpg', night)], function () {
+        down = false;
+        assert.deepEqual(did, ['size 1920', 'status Sending 1 of 3… ', 'resize a.jpg 1920', 'POST /api/background ' + night.length, 'status The TV does not answer !', 'status ']);
+        note('0 of 3 pictures added.\na.jpg: Not saved: The TV does not answer\n2 not sent.', 'note err');
         config(function (c) { assert.equal(c.mine.length, 4); next(); });
       });
     },
