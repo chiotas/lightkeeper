@@ -1180,12 +1180,232 @@ function httpChecks() {
     if (i === steps.length) {
       child.removeAllListeners('exit');
       child.kill();
-      return portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { console.log('check: all good'); }); }); }); }); }); }); });
+      return batchChecks(function () { portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { console.log('check: all good'); }); }); }); }); }); }); }); });
     }
     steps[i](function () { run(i + 1); });
   }
   child.on('exit', function (code) { if (code) { console.error('server exited ' + code); process.exit(1); } });
   setTimeout(function () { run(0); }, 700); // a moment to start listening
+}
+
+// Several pictures at once: the settings page's own code for it, with its api() and status(), in a stand-in
+// for the browser and against the server. The stand-in gives the files chosen, each picture resized (bytes
+// the check picks, or none for a file that is no picture) and the requests, and notes what the page does.
+function batchChecks(done) {
+  var PORT = 18890, benv = {}, dfFree = path.join(tmp, 'df-free'), logged = '';
+  Object.keys(process.env).forEach(function (k) { benv[k] = process.env[k]; });
+  benv.LIGHTKEEPER_PORT = String(PORT);
+  benv.LIGHTKEEPER_DATA = path.join(tmp, 'data-batch');
+  benv.LIGHTKEEPER_PORT_FILE = path.join(tmp, 'port-batch');
+  benv.LIGHTKEEPER_SESSION = path.join(tmp, 'session-batch');
+  benv.LIGHTKEEPER_OWN = path.join(tmp, 'own-batch');
+  var child = spawn(process.execPath, [path.join(__dirname, '..', 'app', 'service', 'server.js')], { env: benv, stdio: ['ignore', 'pipe', 'inherit'] });
+  child.stdout.on('data', function (d) { logged += d; });
+  child.on('exit', function (code) { console.error(logged); assert.fail('server exited ' + code); });
+  var night = fs.readFileSync(path.join(__dirname, '..', 'app', 'backgrounds', 'night.jpg')), dawn = fs.readFileSync(path.join(__dirname, '..', 'app', 'backgrounds', 'dawn.jpg'));
+  function pic(name, bytes, type) { return { name: name, type: type === undefined ? 'image/jpeg' : type, bytes: bytes }; }
+  function cut(from, to) {
+    var a = paginaImpostazioni.indexOf(from), b = paginaImpostazioni.indexOf(to, a);
+    assert.ok(a !== -1 && b !== -1, from);
+    return paginaImpostazioni.slice(a, b);
+  }
+  // What the page did, in order; the questions it asked and their answer; and the work it waits for: when
+  // none is left, it has finished with the files chosen.
+  var did = [], asked = [], yes = true, flying = 0, busy = 0, ended = null;
+  function during(run) {
+    busy++;
+    return function () { run.apply(null, arguments); if (!--busy && ended) { var cb = ended; ended = null; cb(); } };
+  }
+  // The page's code in a browser of its own: one where a folder can be chosen, or one where it cannot.
+  function browser(folders) {
+    var els = {}, b = {
+      pin: '', MIEI: {}, thumbed: {}, cfg: null, setTimeout: function () { did.push('fades'); }, clearTimeout: function () {},
+      $: function (id) {
+        if (!els[id]) {
+          els[id] = { id: id, style: {}, hidden: /^(choose-dir|bg-sent|lock)$/.test(id), files: [], focus: function () {}, click: function () { did.push('click ' + id); } };
+          // An input emptied loses its files, in the same list: as in a browser.
+          Object.defineProperty(els[id], 'value', { set: function () { els[id].files.length = 0; } });
+          if (id === 'dir' && folders) els[id].webkitdirectory = true;
+        }
+        return els[id];
+      },
+      document: { querySelector: function () { return { value: '1920' }; } },
+      localStorage: { setItem: function (k, v) { did.push(k + ' ' + v); } },
+      window: { confirm: function (q) { asked.push(q); return yes; } },
+      renderBg: function () { did.push('renderBg'); }, preview: function () { did.push('preview'); }, space: function () { did.push('space'); },
+      XMLHttpRequest: function () {
+        var x = this, headers = {};
+        x.upload = {};
+        x.open = function (m, u) { x.m = m; x.u = u; };
+        x.setRequestHeader = function (k, v) { headers[k] = v; };
+        x.send = function (body) {
+          did.push(x.m + ' ' + x.u.replace(/my-[0-9a-f]{8}/, 'ID') + (body ? ' ' + body.length : ''));
+          assert.equal(flying++, 0, 'one request at a time');
+          req(x.m, x.u, { port: PORT, headers: headers, body: body }, during(function (st, j, h, raw) {
+            flying--;
+            if (x.upload.onprogress) x.upload.onprogress({ lengthComputable: true, loaded: 1, total: 1 });
+            x.status = st; x.responseText = String(raw); x.onload();
+          }));
+        };
+      }
+    };
+    vm.createContext(b);
+    [['var T = {', 'var ICON = {'], ['function api(', 'function save('], ['function mb(', 'function space('],
+      ['function toBlob(', "$('random-bg').onchange"], ['function showLock(', "$('lock-form').onsubmit"]].forEach(function (c, i) {
+      vm.runInContext(cut(c[0], c[1]) + (i ? '' : '\nvar t = T.en;'), b);
+    });
+    var status = b.status;
+    b.status = function (text, err) { did.push('status ' + text + (err ? ' !' : '')); status(text, err); };
+    // In place of the canvas: the bytes in a moment and, before that, what the check wants done meanwhile.
+    b.resize = function (f, width, cb) {
+      var meanwhile = f.meanwhile;
+      did.push('resize ' + f.name + ' ' + width);
+      f.meanwhile = null;
+      if (meanwhile) meanwhile();
+      setImmediate(during(function () { cb(f.bytes && (width === 384 ? thumbJpeg : f.bytes)); }));
+    };
+    return b;
+  }
+  var page = browser(true);
+  function pick(id, files, then) {
+    ended = then;
+    page.$(id).files = files;
+    page.$(id).onchange();
+    if (!busy) { ended = null; then(); } // nothing sent, nothing to wait for
+  }
+  function config(cb) { req('GET', '/api/config', { port: PORT, headers: { 'X-Lightkeeper-Pin': page.pin } }, function (st, j) { assert.equal(st, 200); cb(j); }); }
+  // A picture that is added: sent, shown, then its small copy; the status keeps its words until it is saved.
+  function goes(words, name, bytes) {
+    return ['status ' + words, 'resize ' + name + ' 1920', 'POST /api/background ' + bytes, 'status ' + words + '100%', 'renderBg', 'preview',
+      'resize ' + name + ' 384', 'POST /api/background/thumb?id=ID ' + thumbJpeg.length, 'status ' + words + '100%', 'status Saved', 'fades', 'renderBg', 'space'];
+  }
+  // One file alone is what the page did up to 1.1.1, step for step, and #bg-sent stays out of sight.
+  var ONE = 'Sending the picture… ';
+  function alone(f, after, next) {
+    did = [];
+    pick('file', [f], function () {
+      assert.deepEqual(did, ['size 1920'].concat(after));
+      assert.equal(page.$('bg-sent').hidden, true);
+      next();
+    });
+  }
+  function note(text, cls) {
+    var el = page.$('bg-sent');
+    assert.equal(el.textContent, text); assert.equal(el.className, cls); assert.equal(el.hidden, false);
+  }
+  var NO_SPACE = 'Not saved: the TV would have less than 64 MB free. Remove a picture first.', short = String(64 * 1024 + 100); // room for night or dawn, not godrevy
+  var steps = [
+    function (next) { alone(pic('a.jpg', night), goes(ONE, 'a.jpg', night.length), function () {
+      assert.equal(page.$('status').textContent, 'Saved'); assert.equal(page.$('status').className, '');
+      config(function (c) { assert.deepEqual(c.background, { custom: true, id: c.mine[0], rev: 1 }); assert.equal(c.mine.length, 1); next(); });
+    }); },
+    function (next) { alone(pic('notes.txt'), ['status ' + ONE, 'resize notes.txt 1920', 'status This browser cannot open that file as a picture. !'], next); },
+    function (next) { alone(pic('b.gif', 'GIF89a not a jpeg'), ['status ' + ONE, 'resize b.gif 1920', 'POST /api/background 17', 'status ' + ONE + '100%',
+      'status Not saved: a JPEG up to 3840 × 2160 is expected !'], next); },
+    function (next) {
+      fs.writeFileSync(dfFree, short);
+      alone(pic('big.jpg', jpeg), ['status ' + ONE, 'resize big.jpg 1920', 'POST /api/background ' + jpeg.length, 'status ' + ONE + '100%', 'status ' + NO_SPACE + ' !'], function () {
+        fs.writeFileSync(dfFree, '10485760');
+        config(function (c) { assert.equal(c.mine.length, 1); next(); });
+      });
+    },
+    // Four, with one that is no picture and one the TV refuses in the middle: the others go all the same, one
+    // request at a time; the status says which one it is and does not fade; the end says how many, and which not.
+    function (next) {
+      did = [];
+      pick('file', [pic('a.jpg', night), pic('notes.txt'), pic('b.gif', 'GIF89a not a jpeg'), pic('c.jpg', dawn)], function () {
+        assert.deepEqual(did, ['size 1920'].concat(goes('Sending 1 of 4… ', 'a.jpg', night.length),
+          ['status Sending 2 of 4… ', 'resize notes.txt 1920', 'status Sending 3 of 4… ', 'resize b.gif 1920', 'POST /api/background 17', 'status Sending 3 of 4… 100%'],
+          goes('Sending 4 of 4… ', 'c.jpg', dawn.length), ['status Saved', 'fades']));
+        note('2 of 4 pictures added.\nnotes.txt: This browser cannot open that file as a picture.\nb.gif: Not saved: a JPEG up to 3840 × 2160 is expected', 'note err');
+        config(function (c) { assert.equal(c.mine.length, 3); assert.equal(c.background.id, c.mine[2], 'the last one added is the one chosen'); next(); });
+      });
+    },
+    // Out of space at the second of four: the third and fourth, which would have fitted, are never sent.
+    function (next) {
+      fs.writeFileSync(dfFree, short);
+      did = [];
+      pick('file', [pic('a.jpg', night), pic('big.jpg', jpeg), pic('c.jpg', dawn), pic('d.jpg', night)], function () {
+        fs.writeFileSync(dfFree, '10485760');
+        assert.deepEqual(did, ['size 1920'].concat(goes('Sending 1 of 4… ', 'a.jpg', night.length),
+          ['status Sending 2 of 4… ', 'resize big.jpg 1920', 'POST /api/background ' + jpeg.length, 'status Sending 2 of 4… 100%', 'status Saved', 'fades']));
+        note('1 of 4 pictures added.\nbig.jpg: ' + NO_SPACE + '\n2 not sent.', 'note err');
+        config(function (c) { assert.equal(c.mine.length, 4); next(); });
+      });
+    },
+    // A folder: only its pictures, the other files left out without a word. One more chosen while they go waits its turn.
+    function (next) {
+      var first = pic('a.jpg', night), a = goes('Sending 1 of 3… ', 'a.jpg', night.length);
+      first.meanwhile = function () { page.$('file').files = [pic('c.jpg', dawn)]; page.$('file').onchange(); };
+      a.splice(0, 2, 'status Sending 1 of 2… ', 'resize a.jpg 1920', 'size 1920');
+      did = [];
+      pick('dir', [first, pic('.DS_Store', null, ''), pic('notes.txt', null, 'text/plain'), pic('b.png', night, 'image/png')], function () {
+        assert.deepEqual(did, ['size 1920'].concat(a, goes('Sending 2 of 3… ', 'b.png', night.length), goes('Sending 3 of 3… ', 'c.jpg', dawn.length), ['status Saved', 'fades']));
+        note('3 of 3 pictures added.', 'note');
+        next();
+      });
+    },
+    // Over fifty: asked first, with how many. No: nothing is done. Yes: they go, here none of them a picture.
+    // Fifty are not asked about; nor a folder of fifty-one files with no picture among them, which does nothing.
+    function (next) {
+      var crowd = [];
+      while (crowd.length < 51) crowd.push(pic('n' + crowd.length + '.txt', null, ''));
+      yes = false; did = [];
+      pick('file', crowd.slice(), function () {
+        assert.deepEqual(asked, ['Send 51 pictures to the TV?']); assert.deepEqual(did, []);
+        yes = true;
+        pick('file', crowd.slice(), function () {
+          var lines = page.$('bg-sent').textContent.split('\n');
+          assert.equal(lines.length, 52); assert.equal(lines[0], '0 of 51 pictures added.'); assert.equal(lines[51], 'n50.txt: This browser cannot open that file as a picture.');
+          assert.equal(page.$('status').textContent, ''); assert.equal(asked.length, 2);
+          pick('file', crowd.slice(1), function () {
+            assert.equal(page.$('bg-sent').textContent.split('\n')[0], '0 of 50 pictures added.');
+            did = [];
+            pick('dir', crowd.slice(), function () { assert.equal(asked.length, 2); assert.deepEqual(did, []); next(); });
+          });
+        });
+      });
+    },
+    // The folder's button: there only where the browser can give a folder, and opened from the keyboard as the other.
+    function (next) {
+      assert.equal(page.$('choose-dir').hidden, false); assert.equal(browser(false).$('choose-dir').hidden, true);
+      did = [];
+      page.$('choose-dir').onkeydown.call({ htmlFor: 'dir' }, { keyCode: 13, preventDefault: function () {} });
+      page.$('choose').onkeydown.call({ htmlFor: 'file' }, { keyCode: 32, preventDefault: function () {} });
+      assert.deepEqual(did, ['click dir', 'click file']);
+      assert.ok(/<input class="file" type="file" id="file" accept="image\/\*" multiple>\s*<input class="file" type="file" id="dir" webkitdirectory tabindex="-1">/.test(paginaImpostazioni));
+      assert.ok(/<label class="btn" for="dir" id="choose-dir" tabindex="0" data-t="chooseDir" hidden>/.test(paginaImpostazioni));
+      assert.ok(/<p class="note" id="bg-sent" aria-live="polite" hidden>/.test(paginaImpostazioni));
+      next();
+    },
+    // A PIN set meanwhile: the request that meets the lock never answers, and the pictures after it are let go;
+    // once unlocked, a picture goes as any other, not behind them.
+    function (next) {
+      var o = json({ pin: '2468' });
+      o.port = PORT;
+      req('POST', '/api/pin', o, function (st) {
+        assert.equal(st, 200);
+        did = [];
+        pick('file', [pic('a.jpg', night), pic('b.jpg', dawn)], function () {
+          assert.deepEqual(did, ['size 1920', 'status Sending 1 of 2… ', 'resize a.jpg 1920', 'POST /api/background ' + night.length, 'status Sending 1 of 2… 100%']);
+          assert.equal(page.$('lock').hidden, false);
+          page.pin = '2468';
+          alone(pic('c.jpg', dawn), goes(ONE, 'c.jpg', dawn.length), function () { config(function (c) { assert.equal(c.mine.length, 8); next(); }); });
+        });
+      });
+    }
+  ];
+  function run(i) {
+    if (i < steps.length) return steps[i](function () { run(i + 1); });
+    child.removeAllListeners('exit');
+    child.kill();
+    done();
+  }
+  (function up(n) {
+    if (/ on port \d+/.test(logged)) return run(0);
+    if (!n) { console.error(logged); assert.fail('server not up'); }
+    setTimeout(function () { up(n - 1); }, 20);
+  })(150);
 }
 
 // Another program on the port: the server takes the next one and says so, moves

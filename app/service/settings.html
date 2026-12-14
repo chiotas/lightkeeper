@@ -260,6 +260,12 @@ li .sub.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .credit { margin-top: 12px; font-size: 15px; color: var(--muted); }
 .credit a { color: var(--ink); }
 .file { position: absolute; opacity: 0; width: 1px; height: 1px; }
+/* Add a picture and Add a folder: side by side, or one under the other on a narrow screen, the same gap
+   either way. The gap above them is theirs, so the first stays where the only button was. */
+#bg-add { margin-top: 8px; }
+#bg-add .btn { margin: 10px 10px 0 0; }
+/* What became of several pictures sent together: a line for each one left out, its name whole. */
+#bg-sent { white-space: pre-line; word-wrap: break-word; }
 
 .search { position: relative; margin-top: 18px; }
 .search input { width: 100%; }
@@ -423,10 +429,12 @@ footer a { color: var(--muted); }
             <label><input type="radio" name="size" value="3840"><span>4K · 3840</span></label>
           </div>
         </div>
-        <div class="actions">
-          <input class="file" type="file" id="file" accept="image/*">
-          <label class="btn primary" for="file" id="choose" tabindex="0" data-t="choose">Add a picture</label>
+        <div class="actions" id="bg-add">
+          <input class="file" type="file" id="file" accept="image/*" multiple>
+          <input class="file" type="file" id="dir" webkitdirectory tabindex="-1">
+          <label class="btn primary" for="file" id="choose" tabindex="0" data-t="choose">Add a picture</label><label class="btn" for="dir" id="choose-dir" tabindex="0" data-t="chooseDir" hidden>Add a folder</label>
         </div>
+        <p class="note" id="bg-sent" aria-live="polite" hidden></p>
         <p class="note" id="bg-space" aria-live="polite"></p>
         <p class="note" id="bg-note" data-t="sizeNote">The picture is cropped to 16:9 and resized on this device before it is sent.</p>
         <div class="range">
@@ -627,6 +635,8 @@ footer a { color: var(--muted); }
       dawnShort: 'Dawn', choose: 'Add a picture', size: 'Size',
       sizeNote: 'The picture is cropped to 16:9 and resized on this device before it is sent.',
       sending: 'Sending the picture… ', notImage: 'This browser cannot open that file as a picture.',
+      chooseDir: 'Add a folder', sendingOne: 'Sending ', of: ' of ', addedEnd: ' pictures added.', notSent: ' not sent.',
+      manyAsk: 'Send ', manyAskEnd: ' pictures to the TV?',
       veil: 'Shade', veilLede: 'How dark the picture is behind the time and the tiles.', light: 'Light', dark: 'Dark',
       clockWeather: 'Clock and weather', clock: 'Clock', c24: '24-hour', c12: '12-hour', weatherFor: 'Weather for',
       search: 'Search for a city', searching: 'Searching…', noCity: 'No city by that name.', searchFail: 'The search did not answer. Try again.',
@@ -717,7 +727,7 @@ footer a { color: var(--muted); }
       cb(x.status >= 200 && x.status < 300 && r ? r : null, r, x.status);
     };
     x.onerror = x.ontimeout = function () { status(t.offline, true); cb(null, null, 0); };
-    if (type && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) status(t.sending + Math.round(e.loaded * 100 / e.total) + '%'); };
+    if (type && x.upload) x.upload.onprogress = function (e) { if (e.lengthComputable) status(sending() + Math.round(e.loaded * 100 / e.total) + '%'); };
     x.send(body === null || body === undefined ? null : type ? body : JSON.stringify(body));
   }
 
@@ -728,7 +738,7 @@ footer a { color: var(--muted); }
     s.className = err ? 'err' : '';
     s.style.opacity = 1;
     clearTimeout(statusTimer);
-    if (text && !err && text !== t.saving && text.indexOf(t.sending) !== 0) statusTimer = setTimeout(function () { s.style.opacity = 0; }, 1800);
+    if (text && !err && text !== t.saving && text.indexOf(sending()) !== 0) statusTimer = setTimeout(function () { s.style.opacity = 0; }, 1800);
   }
 
   function save(change, done) {
@@ -1622,31 +1632,67 @@ footer a { color: var(--muted); }
     img.src = url;
   }
 
-  $('choose').onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $('file').click(); } };
-  $('file').onchange = function () {
-    var f = this.files && this.files[0];
-    this.value = '';
-    if (!f) return;
-    var size = +document.querySelector('input[name=size]:checked').value;
-    try { localStorage.setItem('size', String(size)); } catch (e) {}
-    status(t.sending);
-    resize(f, size, function (blob) {
-      if (!blob) return status(t.notImage, true);
+  // Pictures go to the TV one at a time, each as a single one always did: a phone holds one canvas at a time, and
+  // the TV writes one file. Several, or more chosen while they go, make a batch: the status says which one is going,
+  // and at the end #bg-sent says how many were added, which were not and why, and how many were not sent.
+  var queue = [], total = 0, added = 0, failed = [];
+  function sending() { return total > 1 ? t.sendingOne + (total - queue.length) + t.of + total + '… ' : t.sending; }
+  function sendNext() {
+    var job = queue.shift(), f = job && job[0];
+    if (!job) {
+      if (total > 1) {
+        var left = total - added - failed.length, sent = $('bg-sent');
+        sent.hidden = false; // shown, then filled, as #random-note is
+        sent.textContent = [added + t.of + total + t.addedEnd].concat(failed, left ? [left + t.notSent] : []).join('\n');
+        sent.className = 'note' + (failed.length ? ' err' : '');
+        status(added ? t.saved : '');
+      }
+      total = 0;
+      return;
+    }
+    // Alone, it says why in the status, as always; in a batch the reason waits for the end.
+    // Out of space, those after it would be refused too.
+    function fail(msg, stop) {
+      if (total > 1) failed.push(f.name + ': ' + msg); else status(msg, true);
+      if (stop) queue = [];
+      sendNext();
+    }
+    status(sending());
+    resize(f, job[1], function (blob) {
+      if (!blob) return fail(t.notImage);
       api('POST', '/api/background', blob, function (r, raw) {
-        if (raw && raw.error === 'space') return status(t.noSpace + mb(raw.keepFree) + t.noSpaceEnd, true);
-        if (!r) return status(t.notSaved + ((raw && raw.error) || t.offline), true);
+        if (raw && raw.error === 'space') return fail(t.noSpace + mb(raw.keepFree) + t.noSpaceEnd, true);
+        if (!r) return fail(t.notSaved + ((raw && raw.error) || t.offline));
         cfg = r.config;
+        added++;
         renderBg();
         preview();
         // Its small copy for these tiles, then the space it takes.
         resize(f, 384, function (small) {
-          var done = function () { thumbed[r.id] = true; status(t.saved); renderBg(); space(); };
+          var done = function () { thumbed[r.id] = true; status(t.saved); renderBg(); space(); sendNext(); };
           if (!small) return done();
           api('POST', '/api/background/thumb?id=' + r.id, small, done, 'image/jpeg');
         });
       }, 'image/jpeg');
     });
-  };
+  }
+  // The files chosen with either button, copied before the input is emptied, as that empties its list too.
+  // From a folder, only the pictures, by their type. Over fifty, a question first, as before one is taken away.
+  function chosen() {
+    var list = [], idle = !total, i;
+    for (i = 0; this.files && i < this.files.length; i++) if (this.id !== 'dir' || /^image\//.test(this.files[i].type)) list.push(this.files[i]);
+    this.value = '';
+    if (!list.length || (list.length > 50 && !window.confirm(t.manyAsk + list.length + t.manyAskEnd))) return;
+    var size = +document.querySelector('input[name=size]:checked').value;
+    try { localStorage.setItem('size', String(size)); } catch (e) {}
+    for (i = 0; i < list.length; i++) queue.push([list[i], size]);
+    total += list.length;
+    if (idle) { added = 0; failed = []; $('bg-sent').hidden = true; sendNext(); }
+  }
+  $('file').onchange = $('dir').onchange = chosen;
+  $('choose').onkeydown = $('choose-dir').onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $(this.htmlFor).click(); } };
+  // A folder, only where the browser's file input can give one.
+  if ('webkitdirectory' in $('dir')) $('choose-dir').hidden = false;
   $('random-bg').onchange = function () { save({ randomBackground: this.checked }, renderBg); };
   $('bg-every').onchange = function () { save({ backgroundEvery: this.checked ? 5 : 0 }, renderBg); };
   $('veil').oninput = preview;
@@ -2136,6 +2182,9 @@ footer a { color: var(--muted); }
   }
 
   function showLock(note) {
+    // The request that met the lock never answers: the pictures still to send are let go, or none would go after it.
+    queue = [];
+    total = 0;
     $('page').hidden = true;
     $('lock').hidden = false;
     $('lock-note').textContent = note || '';
