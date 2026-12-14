@@ -266,6 +266,9 @@ li .sub.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #bg-add .btn { margin: 10px 10px 0 0; }
 /* What became of several pictures sent together: a line for each one left out, its name whole. */
 #bg-sent { white-space: pre-line; word-wrap: break-word; }
+/* The crop of a picture about to go: the part the TV will show, moved by the slider under it. */
+#crop-name { word-wrap: break-word; }
+#crop-view { margin: 12px 0 6px; padding-top: 56.25%; border-radius: 10px; background: #000 50% 50% / cover no-repeat; }
 
 .search { position: relative; margin-top: 18px; }
 .search input { width: 100%; }
@@ -429,10 +432,22 @@ footer a { color: var(--muted); }
             <label><input type="radio" name="size" value="3840"><span>4K · 3840</span></label>
           </div>
         </div>
+        <div class="row">
+          <label for="crop"><span data-t="crop">Choose the crop of each picture</span><span class="sub" data-t="cropLede">Before a picture that is not 16:9 is sent, you move it to keep the part you want. Off, the middle is kept.</span></label>
+          <input type="checkbox" class="switch" id="crop" role="switch">
+        </div>
         <div class="actions" id="bg-add">
           <input class="file" type="file" id="file" accept="image/*" multiple>
           <input class="file" type="file" id="dir" webkitdirectory tabindex="-1">
           <label class="btn primary" for="file" id="choose" tabindex="0" data-t="choose">Add a picture</label><label class="btn" for="dir" id="choose-dir" tabindex="0" data-t="chooseDir" hidden>Add a folder</label>
+        </div>
+        <div class="range" id="crop-box" hidden>
+          <label for="crop-pos" data-t="cropPos">Part to keep</label>
+          <span class="sub note" id="crop-name"></span>
+          <div id="crop-view"></div>
+          <input type="range" id="crop-pos" min="0" max="100">
+          <div class="ends"><span id="crop-from"></span><span id="crop-to"></span></div>
+          <div class="actions"><button class="btn primary" type="button" id="crop-send" data-t="cropSend">Send</button><button class="btn" type="button" id="crop-skip" data-t="cropSkip">Leave it out</button></div>
         </div>
         <p class="note" id="bg-sent" aria-live="polite" hidden></p>
         <p class="note" id="bg-space" aria-live="polite"></p>
@@ -637,6 +652,10 @@ footer a { color: var(--muted); }
       sending: 'Sending the picture… ', notImage: 'This browser cannot open that file as a picture.',
       chooseDir: 'Add a folder', sendingOne: 'Sending ', of: ' of ', addedEnd: ' pictures added.', notSent: ' not sent.',
       manyAsk: 'Send ', manyAskEnd: ' pictures to the TV?',
+      crop: 'Choose the crop of each picture',
+      cropLede: 'Before a picture that is not 16:9 is sent, you move it to keep the part you want. Off, the middle is kept.',
+      cropPos: 'Part to keep', top: 'Top', bottom: 'Bottom', cropSend: 'Send', cropSkip: 'Leave it out',
+      cropWait: 'Waiting for the crop…', leftOut: ' left out.',
       veil: 'Shade', veilLede: 'How dark the picture is behind the time and the tiles.', light: 'Light', dark: 'Dark',
       clockWeather: 'Clock and weather', clock: 'Clock', c24: '24-hour', c12: '12-hour', weatherFor: 'Weather for',
       search: 'Search for a city', searching: 'Searching…', noCity: 'No city by that name.', searchFail: 'The search did not answer. Try again.',
@@ -738,7 +757,7 @@ footer a { color: var(--muted); }
     s.className = err ? 'err' : '';
     s.style.opacity = 1;
     clearTimeout(statusTimer);
-    if (text && !err && text !== t.saving && text.indexOf(sending()) !== 0) statusTimer = setTimeout(function () { s.style.opacity = 0; }, 1800);
+    if (text && !err && text !== t.saving && text !== t.cropWait && text.indexOf(sending()) !== 0) statusTimer = setTimeout(function () { s.style.opacity = 0; }, 1800);
   }
 
   function save(change, done) {
@@ -1612,19 +1631,29 @@ footer a { color: var(--muted); }
     cb(new Blob([a], { type: type }));
   }
 
-  // Cropped to 16:9 around the middle and drawn at the size chosen: the TV gets a JPEG it can show as it is.
-  function resize(file, width, cb) {
+  // The 16:9 part kept of a picture sw by sh: p goes from 0, its top or left, to 1, its bottom or right, and
+  // without one it is the middle, 0.5. free is the way the part can move, x or y; none for a picture that is
+  // 16:9 already, which is one that would lose less than a hundredth of that side.
+  function cropBox(sw, sh, p) {
+    var sx = 0, sy = 0, free = '';
+    if (p === undefined) p = 0.5;
+    if (sw / sh > 16 / 9) { var nw = Math.round(sh * 16 / 9); sx = Math.round((sw - nw) * p); if ((sw - nw) * 100 >= sw) free = 'x'; sw = nw; }
+    else { var nh = Math.round(sw * 9 / 16); sy = Math.round((sh - nh) * p); if ((sh - nh) * 100 >= sh) free = 'y'; sh = nh; }
+    return { sx: sx, sy: sy, sw: sw, sh: sh, free: free };
+  }
+
+  // Cropped to 16:9, around the middle unless p says where, and drawn at the size chosen: the TV gets a JPEG it
+  // can show as it is.
+  function resize(file, width, cb, p) {
     var URLs = window.URL || window.webkitURL, url = URLs.createObjectURL(file), img = new Image();
     img.onload = function () {
-      var h = Math.round(width * 9 / 16), sw = img.naturalWidth, sh = img.naturalHeight, sx = 0, sy = 0;
-      if (sw / sh > 16 / 9) { var nw = Math.round(sh * 16 / 9); sx = Math.round((sw - nw) / 2); sw = nw; }
-      else { var nh = Math.round(sw * 9 / 16); sy = Math.round((sh - nh) / 2); sh = nh; }
+      var h = Math.round(width * 9 / 16), b = cropBox(img.naturalWidth, img.naturalHeight, p);
       var c = document.createElement('canvas');
       c.width = width; c.height = h;
       var g = c.getContext('2d');
       g.imageSmoothingEnabled = true;
       g.imageSmoothingQuality = 'high';
-      g.drawImage(img, sx, sy, sw, sh, 0, 0, width, h);
+      g.drawImage(img, b.sx, b.sy, b.sw, b.sh, 0, 0, width, h);
       URLs.revokeObjectURL(url);
       toBlob(c, cb);
     };
@@ -1635,21 +1664,58 @@ footer a { color: var(--muted); }
   // Pictures go to the TV one at a time, each as a single one always did: a phone holds one canvas at a time, and
   // the TV writes one file. Several, or more chosen while they go, make a batch: the status says which one is going,
   // and at the end #bg-sent says how many were added, which were not and why, and how many were not sent.
-  var queue = [], total = 0, added = 0, failed = [];
+  // With Choose the crop of each picture on, read anew for each one, a picture that is not 16:9 waits first in
+  // the block under the buttons: Send sends the part the slider shows, Leave it out goes on to the next, and
+  // those left out are counted apart, as they are no mistake.
+  var queue = [], total = 0, added = 0, failed = [], skipped = 0, cropping = null; // cropping: [the job waiting, its picture's URL]
   function sending() { return total > 1 ? t.sendingOne + (total - queue.length) + t.of + total + '… ' : t.sending; }
   function sendNext() {
-    var job = queue.shift(), f = job && job[0];
+    var job = queue.shift();
     if (!job) {
       if (total > 1) {
-        var left = total - added - failed.length, sent = $('bg-sent');
+        var left = total - added - failed.length - skipped, sent = $('bg-sent');
         sent.hidden = false; // shown, then filled, as #random-note is
-        sent.textContent = [added + t.of + total + t.addedEnd].concat(failed, left ? [left + t.notSent] : []).join('\n');
+        sent.textContent = [added + t.of + total + t.addedEnd].concat(failed, skipped ? [skipped + t.leftOut] : [], left ? [left + t.notSent] : []).join('\n');
         sent.className = 'note' + (failed.length ? ' err' : '');
         status(added ? t.saved : '');
       }
       total = 0;
       return;
     }
+    if (!$('crop').checked) return send(job);
+    var URLs = window.URL || window.webkitURL, url = URLs.createObjectURL(job[0]), img = new Image();
+    img.onload = function () {
+      var free = cropBox(img.naturalWidth, img.naturalHeight).free, pos = $('crop-pos');
+      if (!total) return URLs.revokeObjectURL(url); // the lock let the queue go while the picture was read
+      if (!free) { URLs.revokeObjectURL(url); return send(job); }
+      cropping = [job, url];
+      $('crop-name').textContent = job[0].name + (total > 1 ? ' · ' + (total - queue.length) + t.of + total : '');
+      $('crop-from').textContent = free === 'x' ? t.sideLeft : t.top;
+      $('crop-to').textContent = free === 'x' ? t.sideRight : t.bottom;
+      $('crop-view').style.backgroundImage = 'url(' + url + ')';
+      pos.value = 50;
+      pos.oninput();
+      $('crop-box').hidden = false;
+      pos.focus();
+      status(t.cropWait);
+    };
+    img.onerror = function () { URLs.revokeObjectURL(url); send(job); }; // no picture: resize() finds it so, and says it as always
+    img.src = url;
+  }
+  function closeCrop() {
+    if (cropping) { (window.URL || window.webkitURL).revokeObjectURL(cropping[1]); status(''); } // its wait is over, in the status too
+    cropping = null;
+    $('crop-view').style.backgroundImage = '';
+    $('crop-box').hidden = true;
+  }
+  // The picture covers the 16:9 box, so only the way it overflows is free: the same percentage both ways moves
+  // that one alone, and shows the part cropBox() keeps at a hundredth of it.
+  $('crop-pos').oninput = function () { $('crop-view').style.backgroundPosition = this.value + '% ' + this.value + '%'; };
+  $('crop-send').onclick = function () { var job = cropping[0], p = $('crop-pos').value / 100; closeCrop(); send(job, p); };
+  $('crop-skip').onclick = function () { closeCrop(); skipped++; sendNext(); };
+  $('crop').onchange = function () { try { localStorage.setItem('crop', this.checked ? '1' : ''); } catch (e) {} };
+  function send(job, p) {
+    var f = job[0];
     // Alone, it says why in the status, as always; in a batch the reason waits for the end.
     // Out of space, those after it would be refused too; with no answer from the TV, each would wait for its own.
     function fail(msg, stop) {
@@ -1672,9 +1738,9 @@ footer a { color: var(--muted); }
           var done = function () { thumbed[r.id] = true; status(t.saved); renderBg(); space(); sendNext(); };
           if (!small) return done();
           api('POST', '/api/background/thumb?id=' + r.id, small, done, 'image/jpeg');
-        });
+        }, p);
       }, 'image/jpeg');
-    });
+    }, p);
   }
   // The files chosen with either button, copied before the input is emptied, as that empties its list too.
   // From a folder, only the pictures, by their type. Over fifty, a question first, as before one is taken away.
@@ -1687,7 +1753,7 @@ footer a { color: var(--muted); }
     try { localStorage.setItem('size', String(size)); } catch (e) {}
     for (i = 0; i < list.length; i++) queue.push([list[i], size]);
     total += list.length;
-    if (idle) { added = 0; failed = []; $('bg-sent').hidden = true; sendNext(); }
+    if (idle) { added = 0; failed = []; skipped = 0; $('bg-sent').hidden = true; sendNext(); }
   }
   $('file').onchange = $('dir').onchange = chosen;
   $('choose').onkeydown = $('choose-dir').onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $(this.htmlFor).click(); } };
@@ -2162,6 +2228,7 @@ footer a { color: var(--muted); }
     var size = '1920';
     try { size = localStorage.getItem('size') || size; } catch (e) {}
     radios('size', size, function (v) { try { localStorage.setItem('size', v); } catch (e) {} });
+    try { $('crop').checked = localStorage.getItem('crop') === '1'; } catch (e) {}
     $('veil').value = cfg.veil;
     $('power').checked = cfg.openAtPowerOn;
     $('tv-input').checked = !!cfg.tvInput;
@@ -2185,6 +2252,7 @@ footer a { color: var(--muted); }
     // The request that met the lock never answers: the pictures still to send are let go, or none would go after it.
     queue = [];
     total = 0;
+    closeCrop();
     $('page').hidden = true;
     $('lock').hidden = false;
     $('lock-note').textContent = note || '';

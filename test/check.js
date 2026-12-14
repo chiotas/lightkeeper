@@ -1408,6 +1408,231 @@ function batchChecks(done) {
       });
     }
   ];
+  // The crop chosen picture by picture, after the checks above, which are as they were: they ran with its switch
+  // off, on a page that has it. For it the stand-in gains what the page asks of a browser: the size of a picture,
+  // from an Image given an object URL, each URL counted until it is let go; a slider that keeps its value; and a
+  // resize() that notes the place it is given, when it is given one.
+  var live = [], made = {}, $0 = page.$, resize0 = page.resize, slider = { id: 'crop-pos', focus: function () { did.push('focus crop-pos'); } };
+  function shaped(name, w, h, bytes) { var f = pic(name, bytes || night); f.shape = [w, h]; return f; }
+  function Picture() {
+    var img = this;
+    Object.defineProperty(img, 'src', { set: function (u) {
+      var f = made[u], meanwhile = f.reading;
+      did.push('measure ' + f.name);
+      f.reading = null;
+      if (meanwhile) meanwhile();
+      setImmediate(during(function () {
+        if (!f.shape) return img.onerror();
+        img.naturalWidth = f.shape[0]; img.naturalHeight = f.shape[1];
+        img.onload();
+      }));
+    } });
+  }
+  // The block as it shows a picture: its name, the two ends, the picture in the 16:9 box, the slider in the
+  // middle, and the status that waits without fading. And as it is when gone, its URL let go.
+  var WAIT = 'Waiting for the crop…', ASKED = ['focus crop-pos', 'status ' + WAIT];
+  function block(name, from, to) {
+    assert.equal(page.$('crop-box').hidden, false); assert.equal(page.$('crop-name').textContent, name);
+    assert.deepEqual([page.$('crop-from').textContent, page.$('crop-to').textContent], [from, to]);
+    assert.equal(live.length, 1); assert.equal(page.$('crop-view').style.backgroundImage, 'url(' + live[0] + ')');
+    assert.equal(slider.value, 50); assert.equal(page.$('crop-view').style.backgroundPosition, '50% 50%');
+    assert.equal(page.$('status').textContent, WAIT); assert.equal(page.$('status').className, '');
+  }
+  function closed() { assert.equal(page.$('crop-box').hidden, true); assert.equal(page.$('crop-view').style.backgroundImage, ''); assert.deepEqual(live, []); }
+  function slide(v) { slider.value = String(v); slider.oninput(); assert.equal(page.$('crop-view').style.backgroundPosition, v + '% ' + v + '%'); }
+  function press(id, then) { ended = then; page.$(id).onclick(); if (!busy) { ended = null; then(); } }
+  // A picture's steps, each resize() given the place p.
+  function at(p, list) { var out = []; list.forEach(function (d) { if (/^resize /.test(d)) out.push('at ' + p); out.push(d); }); return out; }
+  // resize()'s own lines up to 1.1.1 and the several pictures at once: the part kept, around the middle.
+  function before(sw, sh) {
+    var sx = 0, sy = 0;
+    if (sw / sh > 16 / 9) { var nw = Math.round(sh * 16 / 9); sx = Math.round((sw - nw) / 2); sw = nw; }
+    else { var nh = Math.round(sw * 9 / 16); sy = Math.round((sh - nh) / 2); sh = nh; }
+    return [sx, sy, sw, sh];
+  }
+  function kept(w, h, p) { var b = page.cropBox(w, h, p); return [b.sx, b.sy, b.sw, b.sh]; }
+  steps.push(
+    // The part kept, without a canvas. With no place given, and at 0.5, it is the one the page cut before, for
+    // sizes of every shape; at 0 and at 1 it touches the two ends. A picture is asked about only when a
+    // hundredth of its side or more would go: 16:9 and what is as good as 16:9 are not.
+    function (next) {
+      for (var w = 1; w <= 6000; w += 53) {
+        for (var h = 1; h <= 6000; h += 47) {
+          var was = before(w, h), first = kept(w, h, 0), last = kept(w, h, 1);
+          assert.deepEqual(kept(w, h), was, w + ' x ' + h); assert.deepEqual(kept(w, h, 0.5), was, w + ' x ' + h);
+          assert.deepEqual(first, [0, 0, was[2], was[3]], w + ' x ' + h); assert.deepEqual(last, [w - was[2], h - was[3], was[2], was[3]], w + ' x ' + h);
+        }
+      }
+      assert.deepEqual(kept(3000, 4000, 0.25), [0, 578, 3000, 1688]); assert.deepEqual(kept(3000, 1000, 0.75), [917, 0, 1778, 1000]);
+      [[1920, 1080, ''], [3840, 2160, ''], [1366, 768, ''], [1920, 1088, ''], [6000, 3376, ''], [1000, 568, ''], [1000, 569, 'y'], [1795, 1000, ''], [1796, 1000, 'x'],
+        [1920, 1200, 'y'], [4000, 3000, 'y'], [1080, 1920, 'y'], [4096, 2160, 'x'], [2560, 1080, 'x'], [3000, 1000, 'x']
+      ].forEach(function (c) { assert.equal(page.cropBox(c[0], c[1]).free, c[2], c[0] + ' x ' + c[1]); });
+      // resize() itself, with a canvas that only notes what is drawn: the part kept, at the place it is given.
+      var drawn = [], b = {
+        window: { URL: { createObjectURL: function () { return 'u'; }, revokeObjectURL: function () {} } },
+        Image: function () { var img = this; Object.defineProperty(img, 'src', { set: function () { img.naturalWidth = 3000; img.naturalHeight = 4000; img.onload(); } }); },
+        document: { createElement: function () { return { getContext: function () { return { drawImage: function () { drawn.push([].slice.call(arguments, 1)); } }; }, toBlob: function (cb) { cb('jpeg'); } }; } }
+      };
+      vm.createContext(b);
+      vm.runInContext(cut('function toBlob(', '// Pictures go to the TV one at a time'), b);
+      [[1920], [1920, 0.5], [1920, 0], [384, 0], [3840, 1], [384, 0.25]].forEach(function (c) { b.resize({}, c[0], function (blob) { assert.equal(blob, 'jpeg'); }, c[1]); });
+      assert.deepEqual(drawn, [[0, 1156, 3000, 1688, 0, 0, 1920, 1080], [0, 1156, 3000, 1688, 0, 0, 1920, 1080], [0, 0, 3000, 1688, 0, 0, 1920, 1080],
+        [0, 0, 3000, 1688, 0, 0, 384, 216], [0, 2312, 3000, 1688, 0, 0, 3840, 2160], [0, 578, 3000, 1688, 0, 0, 384, 216]]);
+      next();
+    },
+    // The switch: off in the page, kept on this device as Size is, and read when the page is drawn. The block:
+    // out of sight in the page, with the slider under its own label.
+    function (next) {
+      did = [];
+      page.$('crop').onchange.call({ checked: true }); page.$('crop').onchange.call({ checked: false });
+      assert.deepEqual(did, ['crop 1', 'crop ']);
+      assert.ok(/\$\('crop'\)\.checked = localStorage\.getItem\('crop'\) === '1';/.test(paginaImpostazioni));
+      assert.ok(/<label for="crop"><span data-t="crop">[^<]+<\/span><span class="sub" data-t="cropLede">[^<]+<\/span><\/label>\s*<input type="checkbox" class="switch" id="crop" role="switch">/.test(paginaImpostazioni));
+      assert.ok(/<div class="range" id="crop-box" hidden>\s*<label for="crop-pos" data-t="cropPos">[^<]+<\/label>/.test(paginaImpostazioni));
+      assert.ok(/<input type="range" id="crop-pos" min="0" max="100">/.test(paginaImpostazioni));
+      slider.oninput = $0('crop-pos').oninput;
+      page.$ = function (id) { return id === 'crop-pos' ? slider : $0(id); };
+      page.resize = function (f, width, cb, p) { if (p !== undefined) did.push('at ' + p); resize0(f, width, cb); };
+      page.window.URL = {
+        createObjectURL: function (f) { var u = 'blob:' + f.name + '/' + Object.keys(made).length; made[u] = f; live.push(u); return u; },
+        revokeObjectURL: function (u) { assert.notEqual(live.indexOf(u), -1, u + ' let go twice'); live.splice(live.indexOf(u), 1); }
+      };
+      page.Image = Picture;
+      page.$('crop-box').hidden = true; // as in the page
+      next();
+    },
+    // Off, a picture that is not 16:9 goes as it always did: not measured, not asked about, no place given.
+    function (next) { alone(shaped('tall.jpg', 3000, 4000), goes(ONE, 'tall.jpg', night.length), function () { closed(); config(function (c) { assert.equal(c.mine.length, 9); next(); }); }); },
+    // On, a tall one waits in the block: Top and Bottom, the slider in the middle and the focus on it. Moved to
+    // the top and sent, the picture and its small copy are both cut there, and the block is gone.
+    function (next) {
+      page.$('crop').checked = true;
+      did = [];
+      pick('file', [shaped('tall.jpg', 3000, 4000)], function () {
+        assert.deepEqual(did, ['size 1920', 'measure tall.jpg'].concat(ASKED));
+        block('tall.jpg', 'Top', 'Bottom');
+        slide(0);
+        did = [];
+        press('crop-send', function () {
+          assert.deepEqual(did, ['status '].concat(at(0, goes(ONE, 'tall.jpg', night.length))));
+          closed(); assert.equal(page.$('bg-sent').hidden, true);
+          config(function (c) { assert.equal(c.mine.length, 10); next(); });
+        });
+      });
+    },
+    // Left out, alone: nothing is sent and nothing is said, least of all a mistake.
+    function (next) {
+      did = [];
+      pick('file', [shaped('tall.jpg', 3000, 4000)], function () {
+        block('tall.jpg', 'Top', 'Bottom');
+        did = [];
+        press('crop-skip', function () {
+          assert.deepEqual(did, ['status ']);
+          closed(); assert.equal(page.$('bg-sent').hidden, true);
+          assert.equal(page.$('status').textContent, ''); assert.equal(page.$('status').className, '');
+          config(function (c) { assert.equal(c.mine.length, 10); next(); });
+        });
+      });
+    },
+    // One that is 16:9, or as good as, goes at once, measured and not asked about; a file that is no picture
+    // fails as it does with the switch off.
+    function (next) {
+      alone(shaped('exact.jpg', 3840, 2160), ['measure exact.jpg'].concat(goes(ONE, 'exact.jpg', night.length)), function () {
+        alone(shaped('near.jpg', 1920, 1088), ['measure near.jpg'].concat(goes(ONE, 'near.jpg', night.length)), function () {
+          alone(pic('notes.txt'), ['measure notes.txt', 'status ' + ONE, 'resize notes.txt 1920', 'status This browser cannot open that file as a picture. !'], function () { closed(); next(); });
+        });
+      });
+    },
+    // Three together: a wide one, Left and Right, sent from its right end; one that is 16:9, not asked about;
+    // a tall one left out. The block says which of the three it shows, and the end counts the one left out
+    // apart, in a line that is no mistake's.
+    function (next) {
+      did = [];
+      pick('file', [shaped('wide.jpg', 3000, 1000), shaped('exact.jpg', 1920, 1080), shaped('tall.jpg', 3000, 4000)], function () {
+        assert.deepEqual(did, ['size 1920', 'measure wide.jpg'].concat(ASKED));
+        block('wide.jpg · 1 of 3', 'Left', 'Right');
+        slide(100);
+        did = [];
+        press('crop-send', function () {
+          assert.deepEqual(did, ['status '].concat(at(1, goes('Sending 1 of 3… ', 'wide.jpg', night.length)),
+            ['measure exact.jpg'], goes('Sending 2 of 3… ', 'exact.jpg', night.length), ['measure tall.jpg'], ASKED));
+          block('tall.jpg · 3 of 3', 'Top', 'Bottom');
+          did = [];
+          press('crop-skip', function () {
+            assert.deepEqual(did, ['status ', 'status Saved', 'fades']);
+            closed(); note('2 of 3 pictures added.\n1 left out.', 'note');
+            config(function (c) { assert.equal(c.mine.length, 14); next(); });
+          });
+        });
+      });
+    },
+    // One left out, then no room at the second of the three after it: the one left out is not among those not sent.
+    function (next) {
+      fs.writeFileSync(dfFree, short);
+      pick('file', [shaped('tall.jpg', 3000, 4000), shaped('big.jpg', 1920, 1080, jpeg), shaped('c.jpg', 1920, 1080), shaped('d.jpg', 1920, 1080)], function () {
+        block('tall.jpg · 1 of 4', 'Top', 'Bottom');
+        press('crop-skip', function () {
+          fs.writeFileSync(dfFree, '10485760');
+          closed(); note('0 of 4 pictures added.\nbig.jpg: ' + NO_SPACE + '\n1 left out.\n2 not sent.', 'note err');
+          assert.equal(page.$('status').textContent, '');
+          next();
+        });
+      });
+    },
+    // The switch turned off while the first of three waits: that one is still sent as the block shows it, here
+    // left in the middle, and the two after it go as with the switch off, not measured.
+    function (next) {
+      pick('file', [shaped('a.jpg', 3000, 4000), shaped('b.jpg', 3000, 4000), shaped('c.jpg', 1000, 3000)], function () {
+        block('a.jpg · 1 of 3', 'Top', 'Bottom');
+        page.$('crop').checked = false;
+        did = [];
+        press('crop-send', function () {
+          assert.deepEqual(did, ['status '].concat(at(0.5, goes('Sending 1 of 3… ', 'a.jpg', night.length)),
+            goes('Sending 2 of 3… ', 'b.jpg', night.length), goes('Sending 3 of 3… ', 'c.jpg', night.length), ['status Saved', 'fades']));
+          closed(); note('3 of 3 pictures added.', 'note');
+          config(function (c) { assert.equal(c.mine.length, 17); next(); });
+        });
+      });
+    },
+    // The PIN changed while the first of two waits, and another request of the page's meets the lock: the block
+    // goes with the queue, its URL and its words in the status. Once unlocked, a picture is asked about as a
+    // first one, and sent from its bottom.
+    function (next) {
+      page.$('crop').checked = true;
+      page.$('lock').hidden = true; // unlocked, since the check of the PIN above
+      pick('file', [shaped('a.jpg', 3000, 4000), shaped('b.jpg', 3000, 4000)], function () {
+        block('a.jpg · 1 of 2', 'Top', 'Bottom');
+        var o = json({ pin: '1357' });
+        o.port = PORT; o.headers['X-Lightkeeper-Pin'] = '2468';
+        req('POST', '/api/pin', o, function (st) {
+          assert.equal(st, 200);
+          did = [];
+          ended = function () {
+            assert.deepEqual(did, ['GET /api/tv', 'status ']);
+            assert.equal(page.$('lock').hidden, false); closed();
+            page.pin = '1357';
+            pick('file', [shaped('again.jpg', 1000, 3000)], function () {
+              block('again.jpg', 'Top', 'Bottom');
+              slide(100);
+              did = [];
+              press('crop-send', function () {
+                assert.deepEqual(did, ['status '].concat(at(1, goes(ONE, 'again.jpg', night.length))));
+                closed(); config(function (c) { assert.equal(c.mine.length, 18); next(); });
+              });
+            });
+          };
+          page.api('GET', '/api/tv', null, function () { assert.fail('an answer through the lock'); });
+        });
+      });
+    },
+    // The lock while a picture is being measured: no block comes up over a queue let go, and nothing is sent.
+    function (next) {
+      var first = shaped('late.jpg', 3000, 4000);
+      first.reading = function () { page.showLock(''); };
+      did = [];
+      pick('file', [first, shaped('b.jpg', 3000, 4000)], function () { assert.deepEqual(did, ['size 1920', 'measure late.jpg']); closed(); next(); });
+    }
+  );
   function run(i) {
     if (i < steps.length) return steps[i](function () { run(i + 1); });
     child.removeAllListeners('exit');
