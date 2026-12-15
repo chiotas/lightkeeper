@@ -267,6 +267,7 @@ li .sub.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* What became of several pictures sent together: a line for each one left out, its name whole. */
 #bg-sent { white-space: pre-line; word-wrap: break-word; }
 /* The crop of a picture about to go: the part the TV will show, moved by the slider under it. */
+#crop-box { max-width: 510px; } /* on a wide screen the box and its slider stay in sight together */
 #crop-name { word-wrap: break-word; }
 #crop-view { margin: 12px 0 6px; padding-top: 56.25%; border-radius: 10px; background: #000 50% 50% / cover no-repeat; }
 
@@ -445,7 +446,7 @@ footer a { color: var(--muted); }
           <label for="crop-pos" data-t="cropPos">Part to keep</label>
           <span class="sub note" id="crop-name"></span>
           <div id="crop-view"></div>
-          <input type="range" id="crop-pos" min="0" max="100">
+          <input type="range" id="crop-pos" min="0" max="100" aria-describedby="crop-name">
           <div class="ends"><span id="crop-from"></span><span id="crop-to"></span></div>
           <div class="actions"><button class="btn primary" type="button" id="crop-send" data-t="cropSend">Send</button><button class="btn" type="button" id="crop-skip" data-t="cropSkip">Leave it out</button></div>
         </div>
@@ -1711,8 +1712,9 @@ footer a { color: var(--muted); }
   // The picture covers the 16:9 box, so only the way it overflows is free: the same percentage both ways moves
   // that one alone, and shows the part cropBox() keeps at a hundredth of it.
   $('crop-pos').oninput = function () { $('crop-view').style.backgroundPosition = this.value + '% ' + this.value + '%'; };
-  $('crop-send').onclick = function () { var job = cropping[0], p = $('crop-pos').value / 100; closeCrop(); send(job, p); };
-  $('crop-skip').onclick = function () { closeCrop(); skipped++; sendNext(); };
+  // The focus goes back to the button the pictures came from, not lost with the block; the next one to crop takes it again.
+  $('crop-send').onclick = function () { var job = cropping[0], p = $('crop-pos').value / 100; closeCrop(); $('choose').focus(); send(job, p); };
+  $('crop-skip').onclick = function () { closeCrop(); $('choose').focus(); skipped++; sendNext(); };
   $('crop').onchange = function () { try { localStorage.setItem('crop', this.checked ? '1' : ''); } catch (e) {} };
   function send(job, p) {
     var f = job[0];

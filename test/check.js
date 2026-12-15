@@ -1414,6 +1414,9 @@ function batchChecks(done) {
   // resize() that notes the place it is given, when it is given one.
   var live = [], made = {}, $0 = page.$, resize0 = page.resize, slider = { id: 'crop-pos', focus: function () { did.push('focus crop-pos'); } };
   function shaped(name, w, h, bytes) { var f = pic(name, bytes || night); f.shape = [w, h]; return f; }
+  // Send and Leave it out give the focus back to Add a picture, as the block they are in goes: counted here.
+  var back = 0;
+  $0('choose').focus = function () { back++; };
   function Picture() {
     var img = this;
     Object.defineProperty(img, 'src', { set: function (u) {
@@ -1489,7 +1492,7 @@ function batchChecks(done) {
       assert.ok(/\$\('crop'\)\.checked = localStorage\.getItem\('crop'\) === '1';/.test(paginaImpostazioni));
       assert.ok(/<label for="crop"><span data-t="crop">[^<]+<\/span><span class="sub" data-t="cropLede">[^<]+<\/span><\/label>\s*<input type="checkbox" class="switch" id="crop" role="switch">/.test(paginaImpostazioni));
       assert.ok(/<div class="range" id="crop-box" hidden>\s*<label for="crop-pos" data-t="cropPos">[^<]+<\/label>/.test(paginaImpostazioni));
-      assert.ok(/<input type="range" id="crop-pos" min="0" max="100">/.test(paginaImpostazioni));
+      assert.ok(/<input type="range" id="crop-pos" min="0" max="100" aria-describedby="crop-name">/.test(paginaImpostazioni));
       slider.oninput = $0('crop-pos').oninput;
       page.$ = function (id) { return id === 'crop-pos' ? slider : $0(id); };
       page.resize = function (f, width, cb, p) { if (p !== undefined) did.push('at ' + p); resize0(f, width, cb); };
@@ -1515,7 +1518,7 @@ function batchChecks(done) {
         did = [];
         press('crop-send', function () {
           assert.deepEqual(did, ['status '].concat(at(0, goes(ONE, 'tall.jpg', night.length))));
-          closed(); assert.equal(page.$('bg-sent').hidden, true);
+          closed(); assert.equal(page.$('bg-sent').hidden, true); assert.equal(back, 1, 'the focus back on Add a picture');
           config(function (c) { assert.equal(c.mine.length, 10); next(); });
         });
       });
@@ -1528,7 +1531,7 @@ function batchChecks(done) {
         did = [];
         press('crop-skip', function () {
           assert.deepEqual(did, ['status ']);
-          closed(); assert.equal(page.$('bg-sent').hidden, true);
+          closed(); assert.equal(page.$('bg-sent').hidden, true); assert.equal(back, 2, 'the focus back on Add a picture');
           assert.equal(page.$('status').textContent, ''); assert.equal(page.$('status').className, '');
           config(function (c) { assert.equal(c.mine.length, 10); next(); });
         });
