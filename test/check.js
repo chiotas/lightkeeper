@@ -702,8 +702,8 @@ assert.ok(/\nfunction disegna\(\) \{\n[^\n]+\n  document\.getElementById\('trasp
 var chiuso = paginaImpostazioni.slice(paginaImpostazioni.indexOf('<details>'), paginaImpostazioni.indexOf('</details>'));
 assert.equal(paginaImpostazioni.split('<details').length, 2); assert.ok(!/<details[^>]*open/.test(paginaImpostazioni), 'closed');
 assert.ok(/^<details>\s*<summary data-t="opacity">Transparency<\/summary>/.test(chiuso));
-[['op-clock', 0, 'Clock'], ['op-weather', 0, 'Weather'], ['op-tiles', 10, 'Tiles not selected'], ['op-selected', 10, 'Selected tile']].forEach(function (c) {
-  assert.ok(new RegExp('<label for="' + c[0] + '" data-t="\\w+">' + c[2] + '</label>\\s*<input type="range" id="' + c[0] + '" min="' + c[1] + '" max="100" step="5">').test(chiuso), c[0]);
+[['op-clock', 0, 'Clock', 5], ['op-weather', 0, 'Weather', 5], ['op-tiles', 10, 'Tiles not selected', 1], ['op-selected', 10, 'Selected tile', 5]].forEach(function (c) {
+  assert.ok(new RegExp('<label for="' + c[0] + '" data-t="\\w+">' + c[2] + '</label>\\s*<input type="range" id="' + c[0] + '" min="' + c[1] + '" max="100" step="' + c[3] + '">').test(chiuso), c[0]); // tiles by 1, to hold the standard 72
 });
 assert.ok(/<button class="btn" type="button" id="op-reset" data-t="opReset">Back to the standard values<\/button>/.test(chiuso));
 var cursori = {}, salvati = [], viste = [], pag = { cfg: { clockOpacity: 100, weatherOpacity: 90, tilesOpacity: 72, selectedOpacity: 100 },
