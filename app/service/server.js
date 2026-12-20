@@ -143,6 +143,12 @@ var DEFAULTS = {
   // and 0.5 is thirty seconds.
   backgroundEvery: 0,
   veil: 80,
+  // How solid the clock, the weather with Home Assistant's line, the tiles and the selected tile are,
+  // in percent: as up to 1.1.1 until changed.
+  clockOpacity: 100,
+  weatherOpacity: 90,
+  tilesOpacity: 72,
+  selectedOpacity: 100,
   key: 'home',
   openAtPowerOn: true,
   // Lightkeeper among the TV's inputs, off as up to 1.0.11: then eim is never asked.
@@ -479,6 +485,9 @@ function validate(body, keyNames) {
     // Where the lower row starts among the tiles: one number, so never a third row.
     else if (k === 'rowBreak') { if (v !== null && (typeof v !== 'number' || v % 1 || v < 0 || v > MAX_TILES)) return 'rowBreak'; out[k] = v; }
     else if (k === 'veil') { if (!num(v, 0, 100)) return 'veil'; out[k] = Math.round(v); }
+    // The clock and weather may fade away; a tile never under 10, or the remote's choice could not be seen.
+    else if (k === 'clockOpacity' || k === 'weatherOpacity') { if (!num(v, 0, 100)) return k; out[k] = Math.round(v); }
+    else if (k === 'tilesOpacity' || k === 'selectedOpacity') { if (!num(v, 10, 100)) return k; out[k] = Math.round(v); }
     else if (k === 'openAtPowerOn') { if (typeof v !== 'boolean') return 'openAtPowerOn'; out[k] = v; }
     else if (k === 'tvInput') { if (typeof v !== 'boolean') return 'tvInput'; out[k] = v; }
     // The Home's open apps button; off, as before 1.0.7, and then the TV is not even asked.

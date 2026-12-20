@@ -168,6 +168,8 @@ body.pannello .freccia { visibility: hidden; }
 #casa span { white-space: nowrap; }
 nav:not(.icons) a[data-spenta] i { opacity: .55; }
 </style>
+<!-- The opacities set in the settings, written by disegna() over the ones above. -->
+<style id="trasparenze"></style>
 </head>
 <body>
 <div id="veil"></div>
@@ -428,7 +430,18 @@ function fondo(c) {
   return /^my-[0-9a-f]{8}$/.test(mio || '') ? ['own/' + mio + '.jpg', url] : [url];
 }
 
+// The opacities of the clock, the weather with Home Assistant's line, the tiles and the selected tile, as
+// rules after the page's own: they reach the tiles at each change of class and #casa when it is made, and
+// the fade between tiles stays the page's. A value the config lacks, as one kept by 1.1.1, is the page's.
+function trasparenze(c) {
+  function o(v, d) { return (typeof v === 'number' ? v : d) / 100; }
+  return '#ora{opacity:' + o(c.clockOpacity, 100) + '}#meteo,#casa{opacity:' + o(c.weatherOpacity, 90) +
+    '}nav a{opacity:' + o(c.tilesOpacity, 72) + '}nav a.sel{opacity:' + o(c.selectedOpacity, 100) + '}';
+}
+
 function disegna() {
+  // Before the tiles are made: one measured at the page's opacity first would fade to its own.
+  document.getElementById('trasparenze').textContent = trasparenze(cfg);
   MIEI = cfg.myLogos || {};
   MIEI_BASE = server() + '/mylogos/';
   ora.className = classeOra(cfg);

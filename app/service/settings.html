@@ -196,6 +196,9 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border: 0; bord
 .range label { display: block; }
 .range .sub { display: block; margin-top: 2px; }
 .range .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 14px; }
+/* Settings few need, closed until opened. */
+details { margin-top: 22px; }
+summary { padding: 12px 0; cursor: pointer; }
 
 /* The tiles, in the order they appear. */
 .tiles { list-style: none; margin-top: 20px; border-top: 1px solid var(--line); }
@@ -459,6 +462,31 @@ footer a { color: var(--muted); }
           <input type="range" id="veil" min="0" max="100" step="5">
           <div class="ends"><span data-t="light">Light</span><span data-t="dark">Dark</span></div>
         </div>
+        <details>
+          <summary data-t="opacity">Transparency</summary>
+          <p class="note" data-t="opacityLede">How solid the clock, the weather and the tiles are over the picture.</p>
+          <div class="range">
+            <label for="op-clock" data-t="opClock">Clock</label>
+            <input type="range" id="op-clock" min="0" max="100" step="5">
+            <div class="ends"><span data-t="faint">Faint</span><span data-t="solid">Solid</span></div>
+          </div>
+          <div class="range">
+            <label for="op-weather" data-t="opWeather">Weather</label>
+            <input type="range" id="op-weather" min="0" max="100" step="5">
+            <div class="ends"><span data-t="faint">Faint</span><span data-t="solid">Solid</span></div>
+          </div>
+          <div class="range">
+            <label for="op-tiles" data-t="opTiles">Tiles not selected</label>
+            <input type="range" id="op-tiles" min="10" max="100" step="5">
+            <div class="ends"><span data-t="faint">Faint</span><span data-t="solid">Solid</span></div>
+          </div>
+          <div class="range">
+            <label for="op-selected" data-t="opSelected">Selected tile</label>
+            <input type="range" id="op-selected" min="10" max="100" step="5">
+            <div class="ends"><span data-t="faint">Faint</span><span data-t="solid">Solid</span></div>
+          </div>
+          <div class="actions"><button class="btn" type="button" id="op-reset" data-t="opReset">Back to the standard values</button></div>
+        </details>
       </section>
 
       <section aria-labelledby="h-time">
@@ -658,6 +686,9 @@ footer a { color: var(--muted); }
       cropPos: 'Part to keep', top: 'Top', bottom: 'Bottom', cropSend: 'Send', cropSkip: 'Leave it out',
       cropWait: 'Waiting for the crop…', leftOut: ' left out.',
       veil: 'Shade', veilLede: 'How dark the picture is behind the time and the tiles.', light: 'Light', dark: 'Dark',
+      opacity: 'Transparency', opacityLede: 'How solid the clock, the weather and the tiles are over the picture.',
+      opClock: 'Clock', opWeather: 'Weather', opTiles: 'Tiles not selected', opSelected: 'Selected tile', faint: 'Faint', solid: 'Solid',
+      opReset: 'Back to the standard values',
       clockWeather: 'Clock and weather', clock: 'Clock', c24: '24-hour', c12: '12-hour', weatherFor: 'Weather for',
       search: 'Search for a city', searching: 'Searching…', noCity: 'No city by that name.', searchFail: 'The search did not answer. Try again.',
       cityTime: 'Clock in the city\'s time', cityTimeLede: 'For a TV set to the wrong time zone: the clock shows the time in ',
@@ -806,6 +837,8 @@ footer a { color: var(--muted); }
     $('p-veil').style.opacity = $('veil').value / 100;
     $('p-ora').innerHTML = clockText();
     $('p-ora').className = 'ora ' + classeOra(cfg);
+    $('p-ora').style.opacity = cfg.clockOpacity / 100;
+    $('p-meteo').style.opacity = cfg.weatherOpacity / 100;
     $('p-ora').parentNode.className = cfg.clockSide === 'right' ? 'dx' : '';
     var visibili = tessereVisibili(cfg), seconda = visibili.seconda, testo = cfg.tileStyle !== 'logo' && cfg.tileStyle !== 'icon';
     $('p-veil').className = 'veil' + (cfg.clockSide === 'right' ? ' dx' : '') + (seconda ? ' due' + (testo ? ' nomi' : '') : '');
@@ -821,6 +854,7 @@ footer a { color: var(--muted); }
     visibili.tiles.forEach(function (tile, i) {
       var s = document.createElement('span');
       if (i === 0) s.className = 'sel';
+      s.style.opacity = (i === 0 ? cfg.selectedOpacity : cfg.tilesOpacity) / 100;
       var logo = modo === 'text' ? '' : logoDi(tile, modo);
       if (logo && modo === 'icon' && (tile.logo || entitaCasa(tile))) {
         s.appendChild(riquadro(logo));
@@ -844,6 +878,7 @@ footer a { color: var(--muted); }
       var g = document.createElement('span');
       g.innerHTML = GEAR;
       g.className = 'gear' + (visibili.tiles.length ? '' : ' sel');
+      g.style.opacity = (visibili.tiles.length ? cfg.tilesOpacity : cfg.selectedOpacity) / 100;
       nav.appendChild(g);
     }
     // Two rows: the upper one above the lower, as on the Home.
@@ -1765,6 +1800,14 @@ footer a { color: var(--muted); }
   $('bg-every').onchange = function () { save({ backgroundEvery: this.checked ? 5 : 0 }, renderBg); };
   $('veil').oninput = preview;
   $('veil').onchange = function () { save({ veil: +this.value }); };
+  // Transparency. The preview follows cfg, not the sliders: in steps of 5 from 10, a slider shows the standard 72 as 70.
+  var OPACITY = { 'op-clock': 'clockOpacity', 'op-weather': 'weatherOpacity', 'op-tiles': 'tilesOpacity', 'op-selected': 'selectedOpacity' };
+  function renderOpacity() { Object.keys(OPACITY).forEach(function (id) { $(id).value = cfg[OPACITY[id]]; }); }
+  Object.keys(OPACITY).forEach(function (id) {
+    $(id).oninput = function () { cfg[OPACITY[id]] = +this.value; preview(); };
+    $(id).onchange = function () { var c = {}; c[OPACITY[id]] = +this.value; save(c); };
+  });
+  $('op-reset').onclick = function () { save({ clockOpacity: 100, weatherOpacity: 90, tilesOpacity: 72, selectedOpacity: 100 }, renderOpacity); };
 
   /* ---------- weather ---------- */
 
@@ -2204,6 +2247,7 @@ footer a { color: var(--muted); }
       el.className = 'casa';
       $('p-meteo').parentNode.appendChild(el);
     }
+    el.style.opacity = cfg.weatherOpacity / 100;
     el.innerHTML = '';
     show.forEach(function (e, i) {
       if (i) el.appendChild(document.createTextNode(' \u00b7 '));
@@ -2232,6 +2276,7 @@ footer a { color: var(--muted); }
     radios('size', size, function (v) { try { localStorage.setItem('size', v); } catch (e) {} });
     try { $('crop').checked = localStorage.getItem('crop') === '1'; } catch (e) {}
     $('veil').value = cfg.veil;
+    renderOpacity();
     $('power').checked = cfg.openAtPowerOn;
     $('tv-input').checked = !!cfg.tvInput;
     inputNote(cfg.inputStatus);

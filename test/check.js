@@ -660,6 +660,75 @@ assert.equal(lette.cfg.backgroundNow, 'storm'); assert.equal(lette.shown, JSON.s
 assert.deepEqual(leggiCon(acceso), ['cb']);
 acceso.backgroundNow = 'night'; acceso.veil = 60;
 assert.deepEqual(leggiCon(acceso), ['disegna', 'cb'], 'with something else');
+// Transparency: the clock, the weather with Home Assistant's line, the tiles and the selected tile, in percent.
+// The standard values are 1.1.1's, so a Home never touched looks as it did.
+assert.deepEqual([s.DEFAULTS.clockOpacity, s.DEFAULTS.weatherOpacity, s.DEFAULTS.tilesOpacity, s.DEFAULTS.selectedOpacity], [100, 90, 72, 100]);
+['clockOpacity', 'weatherOpacity', 'tilesOpacity', 'selectedOpacity'].forEach(function (k) {
+  var min = /^(clock|weather)/.test(k) ? 0 : 10, c;
+  [min, 72, 100, 55.4].forEach(function (v) { c = {}; c[k] = v; var o = {}; o[k] = Math.round(v); assert.deepEqual(s.validate(c, keys), o, k + ' ' + v); });
+  [min - 1, -5, 101, 0 / 0, 1 / 0, '50', null, true, [50]].forEach(function (v) { c = {}; c[k] = v; assert.equal(s.validate(c, keys), k, k + ' ' + JSON.stringify(v)); });
+});
+assert.deepEqual(s.validate({ clockOpacity: 0, weatherOpacity: 0 }, keys), { clockOpacity: 0, weatherOpacity: 0 }, 'a frame without clock or weather');
+assert.equal(s.validate({ tilesOpacity: 0 }, keys), 'tilesOpacity'); assert.equal(s.validate({ selectedOpacity: 0 }, keys), 'selectedOpacity');
+assert.equal(s.validate({ tilesOpacity: 9.9 }, keys), 'tilesOpacity'); assert.equal(s.validate({ selectedOpacity: 5 }, keys), 'selectedOpacity');
+// The Home: its own rules as in 1.1.1, and after them the ones disegna() writes from the config.
+['#meteo { margin-top: 18px; height: 40px; font-size: 34px; font-weight: 300; opacity: .9; display: flex; align-items: center; }',
+  'nav a { position: relative; margin-right: 72px; font-size: 44px; font-weight: 400; font-weight: 380; letter-spacing: .01em; opacity: .72; cursor: pointer; transition: opacity .2s; white-space: nowrap; will-change: opacity; }',
+  'nav a.sel { opacity: 1; font-weight: 500; font-weight: 450; }',
+  '#casa { margin-top: 14px; font-size: 34px; font-weight: 300; opacity: .9; }',
+  'nav:not(.icons) a[data-spenta] i { opacity: .55; }', '#hint.on { opacity: .8; }'].forEach(function (r) {
+  assert.ok(homeHtml.indexOf('\n' + r + '\n') !== -1, r);
+});
+assert.ok(!/\n#ora[^{]*\{[^}]*opacity/.test(homeHtml), 'the clock has no opacity of the page\'s: 1');
+function opacita(c) {
+  var o = {}, re = /([^{}]+)\{opacity:([^;}]+)\}/g, m, css = fondi.trasparenze(c);
+  while ((m = re.exec(css))) o[m[1]] = +m[2];
+  assert.equal(Object.keys(o).join(' | '), '#ora | #meteo,#casa | nav a | nav a.sel', css);
+  return o;
+}
+var come111 = { '#ora': 1, '#meteo,#casa': 0.9, 'nav a': 0.72, 'nav a.sel': 1 };
+assert.deepEqual(opacita(s.DEFAULTS), come111, 'the standard values');
+// A config kept by 1.1.1, or a server that does not send them: the page's, never NaN or 0.
+assert.deepEqual(opacita({}), come111);
+assert.deepEqual(opacita({ version: '1.1.1', tiles: [], veil: 80, clock: '24', tileStyle: 'icon', weather: null }), come111);
+assert.deepEqual(opacita({ clockOpacity: null, weatherOpacity: '40', tilesOpacity: undefined }), come111);
+assert.deepEqual(opacita({ clockOpacity: 50, weatherOpacity: 40, tilesOpacity: 10, selectedOpacity: 80 }), { '#ora': 0.5, '#meteo,#casa': 0.4, 'nav a': 0.1, 'nav a.sel': 0.8 });
+assert.deepEqual(opacita({ clockOpacity: 0, weatherOpacity: 0 }), { '#ora': 0, '#meteo,#casa': 0, 'nav a': 0.72, 'nav a.sel': 1 }, '0 is a value, not a missing one');
+// Written by disegna() alone, into a style after the page's own; leggi() and seleziona() know nothing of it.
+assert.ok(homeHtml.indexOf('</style>\n<!-- The opacities set in the settings, written by disegna() over the ones above. -->\n<style id="trasparenze"></style>\n</head>') !== -1);
+assert.equal(homeHtml.split('trasparenze(').length, 3, 'defined once, called once');
+assert.ok(/\nfunction disegna\(\) \{\n[^\n]+\n  document\.getElementById\('trasparenze'\)\.textContent = trasparenze\(cfg\);\n/.test(homeHtml), 'first in disegna()');
+// The settings: a part closed until opened, four sliders in steps of 5, and one button back to the standard values.
+var chiuso = paginaImpostazioni.slice(paginaImpostazioni.indexOf('<details>'), paginaImpostazioni.indexOf('</details>'));
+assert.equal(paginaImpostazioni.split('<details').length, 2); assert.ok(!/<details[^>]*open/.test(paginaImpostazioni), 'closed');
+assert.ok(/^<details>\s*<summary data-t="opacity">Transparency<\/summary>/.test(chiuso));
+[['op-clock', 0, 'Clock'], ['op-weather', 0, 'Weather'], ['op-tiles', 10, 'Tiles not selected'], ['op-selected', 10, 'Selected tile']].forEach(function (c) {
+  assert.ok(new RegExp('<label for="' + c[0] + '" data-t="\\w+">' + c[2] + '</label>\\s*<input type="range" id="' + c[0] + '" min="' + c[1] + '" max="100" step="5">').test(chiuso), c[0]);
+});
+assert.ok(/<button class="btn" type="button" id="op-reset" data-t="opReset">Back to the standard values<\/button>/.test(chiuso));
+var cursori = {}, salvati = [], viste = [], pag = { cfg: { clockOpacity: 100, weatherOpacity: 90, tilesOpacity: 72, selectedOpacity: 100 },
+  $: function (id) { return cursori[id] || (cursori[id] = {}); }, preview: function () { viste.push(JSON.stringify(pag.cfg)); },
+  save: function (c, done) { salvati.push(c); Object.keys(c).forEach(function (k) { pag.cfg[k] = c[k]; }); if (done) done(true); } };
+vm.runInNewContext(paginaImpostazioni.slice(paginaImpostazioni.indexOf('  var OPACITY = {'), paginaImpostazioni.indexOf('\n\n  /* ---------- weather ---------- */')), pag);
+pag.renderOpacity();
+assert.deepEqual([cursori['op-clock'].value, cursori['op-weather'].value, cursori['op-tiles'].value, cursori['op-selected'].value], [100, 90, 72, 100]);
+// While a slider moves the preview follows and nothing is saved; let go, that value alone is saved.
+cursori['op-tiles'].value = '10'; cursori['op-tiles'].oninput();
+assert.deepEqual(salvati, []); assert.deepEqual(viste, ['{"clockOpacity":100,"weatherOpacity":90,"tilesOpacity":10,"selectedOpacity":100}']);
+cursori['op-tiles'].onchange(); assert.deepEqual(JSON.parse(JSON.stringify(salvati)), [{ tilesOpacity: 10 }]);
+[['op-clock', '50', { clockOpacity: 50 }], ['op-weather', '40', { weatherOpacity: 40 }], ['op-selected', '80', { selectedOpacity: 80 }]].forEach(function (c) {
+  cursori[c[0]].value = c[1]; cursori[c[0]].oninput(); cursori[c[0]].onchange();
+  assert.deepEqual(JSON.parse(JSON.stringify(salvati[salvati.length - 1])), c[2]);
+});
+// The button: the four standard values in one save, whatever the sliders show, and the sliders follow.
+salvati = []; cursori['op-reset'].onclick();
+assert.deepEqual(JSON.parse(JSON.stringify(salvati)), [{ clockOpacity: 100, weatherOpacity: 90, tilesOpacity: 72, selectedOpacity: 100 }]);
+assert.deepEqual([cursori['op-clock'].value, cursori['op-weather'].value, cursori['op-tiles'].value, cursori['op-selected'].value], [100, 90, 72, 100]);
+// The preview takes them from the config, for the clock, the weather, Home Assistant's line, each tile and the gear.
+['$(\'p-ora\').style.opacity = cfg.clockOpacity / 100;', '$(\'p-meteo\').style.opacity = cfg.weatherOpacity / 100;', 'el.style.opacity = cfg.weatherOpacity / 100;',
+  's.style.opacity = (i === 0 ? cfg.selectedOpacity : cfg.tilesOpacity) / 100;', 'g.style.opacity = (visibili.tiles.length ? cfg.tilesOpacity : cfg.selectedOpacity) / 100;'].forEach(function (r) {
+  assert.ok(paginaImpostazioni.indexOf(r) !== -1, r);
+});
 // The tiles' icons from the server, kept by the Home as data: shown at once the next time, before
 // the server answers, and changed when the server's differs; not kept for the open apps' panel.
 // The server answers when told to (rispondi), with the icon given or none, as when it is not up.
@@ -907,6 +976,19 @@ function httpChecks() {
     function (next) { req('POST', '/api/config', { headers: { 'Content-Type': 'text/plain' }, body: '{"clock":"12"}' }, function (st) { assert.equal(st, 415); next(); }); },
     function (next) { var o = json({ clock: '12' }); o.headers.Origin = 'http://evil.example'; req('POST', '/api/config', o, function (st) { assert.equal(st, 415); next(); }); },
     function (next) { req('POST', '/api/config', json({ clock: '12', veil: 60 }), function (st, j) { assert.equal(st, 200); assert.equal(j.config.clock, '12'); next(); }); },
+    // Transparency: the standard values until changed; out of range, the whole change is refused; then back.
+    function (next) { req('GET', '/api/config', {}, function (st, j) {
+      assert.deepEqual([j.clockOpacity, j.weatherOpacity, j.tilesOpacity, j.selectedOpacity], [100, 90, 72, 100]);
+      req('POST', '/api/config', json({ clockOpacity: 50, weatherOpacity: 40, tilesOpacity: 10, selectedOpacity: 80 }), function (st1, j1) {
+        assert.equal(st1, 200); assert.deepEqual([j1.config.clockOpacity, j1.config.weatherOpacity, j1.config.tilesOpacity, j1.config.selectedOpacity], [50, 40, 10, 80]);
+        req('POST', '/api/config', json({ clockOpacity: 0, selectedOpacity: 0 }), function (st2, j2) {
+          assert.equal(st2, 400); assert.equal(j2.error, 'invalid: selectedOpacity');
+          req('POST', '/api/config', json({ clockOpacity: 100, weatherOpacity: 90, tilesOpacity: 72, selectedOpacity: 100 }), function (st3, j3) {
+            assert.equal(st3, 200); assert.equal(j3.config.clockOpacity, 100); assert.equal(j3.config.tilesOpacity, 72); next();
+          });
+        });
+      });
+    }); },
     function (next) { req('POST', '/api/config', json({ run: 'rm -rf /' }), function (st, j) { assert.equal(st, 400); assert.equal(j.error, 'invalid: run'); next(); }); },
     // The key renews its own status: a GlassHouse that came up after Lightkeeper
     // (or, as here, a filter that only now reaches the chain) is found by a read
