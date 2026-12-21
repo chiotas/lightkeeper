@@ -33,7 +33,8 @@ var env = {
   LIGHTKEEPER_DF: path.join(tmp, 'df'), // df, answering with the free space in tmp/df-free, in KB
   LIGHTKEEPER_OWN: path.join(tmp, 'own'), // the copies for the Home, in the app's own/ on a TV
   LIGHTKEEPER_KEY_RECHECK: '0', // the key status asks the TV again at every read, not once a minute
-  LIGHTKEEPER_KEY_TEST: path.join(tmp, 'keytest') // the remote's test, never the TV's /tmp
+  LIGHTKEEPER_KEY_TEST: path.join(tmp, 'keytest'), // the remote's test, never the TV's /tmp
+  LIGHTKEEPER_KEYBINDS: path.join(tmp, 'lginputhook', 'keybinds.json') // Input Hook's, never this computer's /home
 };
 fs.writeFileSync(env.LIGHTKEEPER_DF, '#!/bin/sh\necho "Filesystem 1K-blocks Used Available Use% Mounted on"\n' +
   'echo "/dev/fake 20971520 1 $(cat ' + path.join(tmp, 'df-free') + ') 1% /var"\n', { mode: 493 });
@@ -53,6 +54,8 @@ var s = require('../app/service/server.js');
 var keys = ['red', 'netflix'];
 assert.deepEqual(s.validate({ clock: '12', veil: 42.4, openAtPowerOn: false }, keys), { clock: '12', veil: 42, openAtPowerOn: false });
 assert.equal(s.DEFAULTS.openApps, false); // the Home looks as before until it is turned on
+assert.equal(s.DEFAULTS.homeOnly, false); // LG keeps the Home key on webOS 2 and 3 until turned on
+assert.deepEqual(s.validate({ homeOnly: true }, []), { homeOnly: true }); assert.equal(s.validate({ homeOnly: 1 }, []), 'homeOnly');
 // The tile selected at start, the last opened as up to 1.0.8, or the first; the gear shown unless hidden.
 assert.equal(s.DEFAULTS.startTile, 'last'); assert.equal(s.DEFAULTS.hideGear, false);
 // The clock and weather on the left, as always, or on the right.
@@ -1262,7 +1265,7 @@ function httpChecks() {
     if (i === steps.length) {
       child.removeAllListeners('exit');
       child.kill();
-      return batchChecks(function () { portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { console.log('check: all good'); }); }); }); }); }); }); }); });
+      return batchChecks(function () { portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { hookChecks(function () { console.log('check: all good'); }); }); }); }); }); }); }); }); });
     }
     steps[i](function () { run(i + 1); });
   }
@@ -2269,6 +2272,157 @@ function remoteChecks(done) {
   run(0);
 }
 var PRESS_GAP_MS = 1600; // past the server's 1.5 s between two presses that open
+
+/*
+ * "Home opens only Lightkeeper" (homeOnly), on a TV without LG's key filters that says webOS 3.4.3: a
+ * made-up /proc with lginput2, and a stand-in ezinject that logs its call and, unless told to stay
+ * quiet, writes what the real hook writes when it starts. Off as 1.1.2 left it: nothing changed.
+ * On: only Lightkeeper's entries in a keybinds.json with others, the cat stopped once the hook says
+ * it started, no second hook where one is there, a Home code of another app left to it, a file that
+ * cannot be read left alone; off and --uninstall take out its entries only; webOS 6: no switch.
+ */
+function hookChecks(done) {
+  var server = path.join(__dirname, '..', 'app', 'service', 'server.js'), cp = require('child_process'), PORT = 18890;
+  var dir = path.join(tmp, 'homeonly'), input = path.join(dir, 'input'), proc = path.join(dir, 'proc'), htmp = path.join(dir, 'tmp');
+  var calls = path.join(dir, 'ezinject.calls'), quiet = path.join(dir, 'ezinject.quiet'), data = path.join(dir, 'data');
+  var keybinds = path.join(dir, 'lginputhook', 'keybinds.json'), hookLog = path.join(htmp, 'lginput-hook-lginput2.log');
+  // Two of them open Lightkeeper as set by hand, one as the README's lginputhook recipe: never Lightkeeper's to take out.
+  var others = { 28: { action: 'replace', keycode: 13 }, 1037: { action: 'launch', id: 'netflix' }, 1038: { action: 'launch', id: 'io.github.chiotas.lightkeeper' },
+    1042: { action: 'exec', command: 'luna-send -n 1 luna://com.webos.applicationManager/launch \'{"id":"io.github.chiotas.lightkeeper"}\'' } };
+  [dir, input, proc, htmp, path.join(proc, '4242'), path.join(proc, '77'), data].forEach(function (d) { fs.mkdirSync(d); });
+  fs.writeFileSync(path.join(proc, '4242', 'comm'), 'lginput2\n'); fs.writeFileSync(path.join(proc, '77', 'comm'), 'sh\n');
+  cp.execFileSync('mkfifo', [path.join(input, 'event1')]);
+  fs.writeFileSync(path.join(dir, 'devices'), inputDevices(/64/.test(process.arch) ? 64 : 32));
+  var ezinject = path.join(dir, 'ezinject');
+  fs.writeFileSync(ezinject, '#!/bin/sh\necho "$*" >> ' + calls + '\n[ -f ' + quiet + ' ] || echo "InputHook initialized" >> "$2"\n', { mode: 493 });
+  // As 1.1.2 saved it: no homeOnly.
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ key: 'home', tiles: [{ id: 'netflix', title: 'Netflix' }] }, null, 2));
+  var henv = {};
+  Object.keys(process.env).forEach(function (k) { henv[k] = process.env[k]; });
+  henv.LIGHTKEEPER_PORT = String(PORT);
+  henv.LIGHTKEEPER_DATA = data;
+  henv.LIGHTKEEPER_PORT_FILE = path.join(dir, 'port');
+  henv.LIGHTKEEPER_KEY_FILTERS = path.join(dir, 'no-key-filters');
+  henv.LIGHTKEEPER_INPUT_DEVICES = path.join(dir, 'devices');
+  henv.LIGHTKEEPER_DEV_INPUT = input;
+  henv.LIGHTKEEPER_KEY_TEST = path.join(dir, 'keytest');
+  henv.LIGHTKEEPER_REMOTE_EVERY = '100';
+  henv.LIGHTKEEPER_KEYBINDS = keybinds;
+  henv.LIGHTKEEPER_PROC = proc;
+  henv.LIGHTKEEPER_HOOK_TMP = htmp;
+  henv.LIGHTKEEPER_EZINJECT = ezinject;
+  henv.FAKE_WEBOS = '3.4.3';
+  var child = null, logged = '';
+  function start(next) {
+    logged = '';
+    child = spawn(process.execPath, [server], { env: henv, stdio: ['ignore', 'pipe', 'inherit'] });
+    child.stdout.on('data', function (d) { logged += d; });
+    child.on('exit', function (code) { console.error(logged); assert.fail('server exited ' + code); });
+    next();
+  }
+  function stop(next) { child.removeAllListeners('exit'); child.kill(); setTimeout(next, 200); }
+  var until = function (re, cb, n) {
+    if (re.test(logged)) return cb();
+    if ((n || 0) > 60) { console.error(logged); assert.fail('not logged: ' + re); }
+    setTimeout(function () { until(re, cb, (n || 0) + 1); }, 50);
+  };
+  function get(cb) { req('GET', '/api/config', { port: PORT }, function (st, j) { assert.equal(st, 200); cb(j); }); }
+  function post(o, cb) { req('POST', '/api/config', { port: PORT, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(o) }, function (st, j) { assert.equal(st, 200); cb(j); }); }
+  function injected() { return fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8').split('\n').filter(Boolean) : []; }
+  function binds() { return JSON.parse(fs.readFileSync(keybinds, 'utf8')); }
+  function cats() { try { return cp.execFileSync('pgrep', ['-f', path.join(input, 'event1')]).toString().trim(); } catch (e) { return ''; } }
+  function ours(b) { return HOOK_CODES.every(function (c) { return b[c] && b[c].action === 'exec' && b[c].command.indexOf('io.github.chiotas.lightkeeper') !== -1; }); }
+  var HOOK_CODES = ['773', '774', '125'];
+  var steps = [
+    start,
+    // Off, as after an update from 1.1.2: the remote read as before, no hook, no keybinds.json, not even its folder.
+    function (next) { until(/remote: reading event1 \(LGE RCU\)/, function () { setTimeout(function () { get(function (j) {
+      assert.equal(j.homeOnly, false); assert.equal(j.homeOnlyHere, true); assert.equal(j.hookStatus, 'off'); assert.equal(j.keyStatus, 'reading');
+      assert.deepEqual(injected(), []); assert.ok(!fs.existsSync(path.dirname(keybinds)), 'no keybinds folder');
+      assert.ok(!fs.existsSync(path.join(data, 'lghome.sh'))); assert.ok(!/home key/.test(logged), logged); next();
+    }); }, 300); }); },
+    function (next) { req('POST', '/api/config', { port: PORT, headers: { 'Content-Type': 'application/json' }, body: '{"homeOnly":"yes"}' }, function (st) { assert.equal(st, 400); next(); }); },
+    // On, with other entries in the file: the hook is put in once; while it has not said it started, the cat goes on.
+    function (next) {
+      fs.mkdirSync(path.dirname(keybinds)); fs.writeFileSync(keybinds, JSON.stringify(others, null, 2), { mode: 420 });
+      fs.writeFileSync(quiet, '');
+      post({ homeOnly: true }, function () { until(/home key: starting/, function () { setTimeout(function () { get(function (j) {
+        assert.equal(j.hookStatus, 'starting'); assert.equal(j.keyStatus, 'reading'); assert.notEqual(cats(), '');
+        var i = injected(); assert.equal(i.length, 1); assert.equal(i[0], '-l ' + hookLog + ' 4242 ' + path.join(path.dirname(server), 'homehook', 'libinputhookpp.so'));
+        var b = binds(); Object.keys(others).forEach(function (k) { assert.deepEqual(b[k], others[k]); }); assert.ok(ours(b)); assert.equal(Object.keys(b).length, 7);
+        assert.equal(fs.statSync(keybinds).mode & 511, 420, 'its mode kept');
+        assert.ok(/printf '(\\[0-7]{3}){64,96}' > .*event1\n$/.test(fs.readFileSync(path.join(data, 'lghome.sh'), 'utf8')));
+        next();
+      }); }, 400); }); });
+    },
+    // The hook says it started: the cat stops, the marker is put, the Home's Down has LG's Home.
+    function (next) { fs.appendFileSync(hookLog, 'InputHook initialized\n'); until(/home key: on/, function () { setTimeout(function () { get(function (j) {
+      assert.equal(j.hookStatus, 'on'); assert.equal(j.keyStatus, 'hooked'); assert.equal(cats(), '', 'no cat');
+      assert.ok(fs.existsSync(path.join(htmp, 'inputhook'))); assert.equal(fs.readFileSync(path.join(htmp, 'lightkeeper.hook'), 'utf8'), 'lginput2 4242\n');
+      assert.equal(injected().length, 1, 'not twice'); next();
+    }); }, 400); }); },
+    // Off: only its entries go, the cat reads again; on again, the same process is not given the hook twice.
+    function (next) { post({ homeOnly: false }, function (j) {
+      assert.deepEqual(binds(), others); assert.equal(j.config.hookStatus, 'off');
+      until(/remote: reading event1/, function () { setTimeout(function () { assert.notEqual(cats(), ''); next(); }, 200); });
+    }); },
+    function (next) { post({ homeOnly: true }, function () { setTimeout(function () { get(function (j) {
+      assert.equal(j.hookStatus, 'on'); assert.ok(ours(binds())); assert.equal(injected().length, 1); next(); }); }, 400); }); },
+    // A restart, as for an update: no second hook in the same process.
+    stop, start,
+    function (next) { until(/home key: on/, function () { setTimeout(function () { assert.equal(injected().length, 1); next(); }, 300); }); },
+    // A Home code another app has (Hearth on 773): left to it, Lightkeeper's others taken out, the cat reads as before.
+    function (next) {
+      var b = binds(); b[773] = { action: 'launch', id: 'tld.my.customlauncher' }; fs.writeFileSync(keybinds, JSON.stringify(b));
+      until(/home key: taken/, function () { setTimeout(function () { get(function (j) {
+        var want = JSON.parse(JSON.stringify(others)); want[773] = b[773];
+        assert.equal(j.keyStatus, 'reading'); assert.deepEqual(binds(), want); assert.notEqual(cats(), ''); next();
+      }); }, 300); });
+    },
+    // So at a start with no hook yet: none put in.
+    function (next) { stop(function () {
+      ['lightkeeper.hook', 'inputhook', 'lginput-hook-lginput2.log'].forEach(function (f) { fs.unlinkSync(path.join(htmp, f)); }); fs.unlinkSync(calls);
+      start(function () { until(/home key: taken/, function () { setTimeout(function () {
+        assert.deepEqual(injected(), []); assert.equal(binds()[773].id, 'tld.my.customlauncher'); assert.ok(!binds()[774]); next(); }, 300); }); });
+    }); },
+    // A file that cannot be read is left as it is.
+    function (next) { fs.writeFileSync(keybinds, '{"773": '); until(/home key: unreadable/, function () { setTimeout(function () {
+      assert.equal(fs.readFileSync(keybinds, 'utf8'), '{"773": '); next(); }, 300); }); },
+    // Another app's hook in this boot (its marker and log, none of Lightkeeper's): used, no second one put in.
+    function (next) { fs.writeFileSync(keybinds, JSON.stringify(others)); stop(next); },
+    function (next) { fs.writeFileSync(path.join(htmp, 'inputhook'), ''); fs.writeFileSync(hookLog, 'InputHook initialized\n'); start(next); },
+    function (next) { until(/home key: other/, function () { setTimeout(function () { get(function (j) {
+      assert.equal(j.keyStatus, 'hooked'); assert.deepEqual(injected(), []); assert.ok(ours(binds())); next(); }); }, 300); }); },
+    // --uninstall: its entries out, the others kept, then its data.
+    function (next) { stop(function () {
+      cp.execFileSync(process.execPath, [server, '--uninstall'], { env: henv });
+      assert.deepEqual(binds(), others); assert.ok(!fs.existsSync(data)); next();
+    }); },
+    // Off as 1.1.2 left it, with a keybinds.json of Input Hook's: not a byte changed, on webOS 3 and on webOS 6.
+    function (next) {
+      fs.mkdirSync(data); fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ key: 'home', tiles: [{ id: 'netflix', title: 'Netflix' }] }));
+      var text = JSON.stringify(others, null, 2) + '\n'; fs.writeFileSync(keybinds, text);
+      start(function () { until(/remote: reading event1/, function () { setTimeout(function () {
+        assert.equal(fs.readFileSync(keybinds, 'utf8'), text); assert.ok(!/home key/.test(logged), logged); stop(next); }, 300); }); });
+    },
+    // webOS 6, with LG's key filters: no switch, nothing written, no hook.
+    function (next) {
+      var text = fs.readFileSync(keybinds, 'utf8');
+      henv.FAKE_WEBOS = '6.5.3'; henv.LIGHTKEEPER_KEY_FILTERS = path.join(FAKE, 'KeyFilters');
+      start(function () { setTimeout(function () { get(function (j) {
+        assert.equal(j.homeOnlyHere, false); assert.equal(j.hookStatus, 'off'); assert.equal(fs.readFileSync(keybinds, 'utf8'), text);
+        fs.unlinkSync(keybinds); fs.rmdirSync(path.dirname(keybinds));
+        stop(function () { start(function () { setTimeout(function () {
+          assert.ok(!fs.existsSync(path.dirname(keybinds))); assert.deepEqual(injected(), []); stop(next); }, 600); }); });
+      }); }, 600); });
+    }
+  ];
+  function run(i) {
+    if (i < steps.length) return steps[i](function () { run(i + 1); });
+    done();
+  }
+  run(0);
+}
 
 // The background changed every few minutes (#24), with minutes of 400 ms: only by the Home's reads of the
 // config, never twice in a row, the time of the last pick kept over a restart and a new one for each time the

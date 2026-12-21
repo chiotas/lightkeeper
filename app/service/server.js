@@ -7,7 +7,7 @@
  * command it is sent: the only programs it starts are luna-send, with calls
  * written here, GlassHouse's tvwebctl, curl for the newest release's manifest
  * and package, update.sh to install that package and, on webOS 2 and 3, cat to
- * read the remote's Home key.
+ * read the remote's Home key and, with "Home only opens Lightkeeper" on, ezinject.
  *
  *   node server.js              serve
  *   node server.js --uninstall  put the remote keys back, remove the hook,
@@ -150,6 +150,8 @@ var DEFAULTS = {
   tilesOpacity: 72,
   selectedOpacity: 100,
   key: 'home',
+  // On webOS 2 and 3, the Home key taken from LG by Input Hook's key hook, as Hearth does; off as up to 1.1.2.
+  homeOnly: false,
   openAtPowerOn: true,
   // Lightkeeper among the TV's inputs, off as up to 1.0.11: then eim is never asked.
   tvInput: false,
@@ -245,6 +247,9 @@ function publicConfig(turn) {
   c.started = STARTED;
   c.backgroundNow = sessionBackground(turn);
   c.inputStatus = inputStatus;
+  // The switch is shown where the remote is read for the Home key (webOS 2 and 3), or while it is on.
+  c.homeOnlyHere = remoteMode === 'open';
+  c.hookStatus = hookState;
   c.appsGone = appsGone(config.tiles, appsCache);
   return c;
 }
@@ -490,6 +495,7 @@ function validate(body, keyNames) {
     else if (k === 'tilesOpacity' || k === 'selectedOpacity') { if (!num(v, 10, 100)) return k; out[k] = Math.round(v); }
     else if (k === 'openAtPowerOn') { if (typeof v !== 'boolean') return 'openAtPowerOn'; out[k] = v; }
     else if (k === 'tvInput') { if (typeof v !== 'boolean') return 'tvInput'; out[k] = v; }
+    else if (k === 'homeOnly') { if (typeof v !== 'boolean') return 'homeOnly'; out[k] = v; }
     // The Home's open apps button; off, as before 1.0.7, and then the TV is not even asked.
     else if (k === 'openApps') { if (typeof v !== 'boolean') return 'openApps'; out[k] = v; }
     // The tile selected when the Home opens: the last one opened, as up to 1.0.8, or the first.
@@ -908,8 +914,9 @@ function remoteTick() {
   if (keyFilters === null) keyFilters = fs.existsSync(KEY_FILTERS);
   if (!test && !keyFilters && config.key === 'home') askWebos();
   remoteMode = remoteWanted(test, keyFilters, webosMajor, config.key);
-  var cat = !!remoteMode && fs.existsSync(CAT), want = {};
-  if (cat && !eventBytes) eventBytes = eventSize(fileHead(CAT), process.arch);
+  if (remoteMode && !eventBytes && fs.existsSync(CAT)) eventBytes = eventSize(fileHead(CAT), process.arch);
+  hookTick();
+  var cat = !!remoteMode && !hookOn && fs.existsSync(CAT), want = {};
   (cat ? remoteDevices() : []).forEach(function (d) { want[d.event] = d; });
   Object.keys(remoteReaders).forEach(function (e) { if (!want[e] || want[e].name !== remoteReaders[e].name) stopRemote(e); });
   Object.keys(want).forEach(function (e) {
@@ -917,12 +924,190 @@ function remoteTick() {
   });
   var list = Object.keys(want).sort().map(function (e) { return where(want[e]); });
   if (!remoteMode) return remoteNote('off');
+  if (hookOn) return remoteNote('the key hook has the Home key, not read');
   remoteNote((!cat ? 'no ' + CAT + ' to read with' : list.length ? 'reading ' + list.join(', ') + ', events of ' + eventBytes + ' bytes' :
     'no remote with a Home key in ' + INPUT_DEVICES) + (remoteMode === 'test' ? '; a test: nothing opens' : ''));
 }
 
-// The key's word for the settings: 'reading' while the remote is read for it.
-function keyWord() { return remoteMode === 'open' && Object.keys(remoteReaders).length ? 'reading' : keyStatus; }
+// The key's word for the settings: 'hooked' while the key hook has it, 'reading' while the remote is read for it.
+function keyWord() { return remoteMode === 'open' && hookOn ? 'hooked' : remoteMode === 'open' && Object.keys(remoteReaders).length ? 'reading' : keyStatus; }
+
+/* ---------- the Home key for Lightkeeper alone, on webOS 2 and 3 ---------- */
+
+/*
+ * "Home only opens Lightkeeper" (homeOnly), off by default. The method of Hearth's "Map home button"
+ * (src/homehook/homehook.sh and src/lib/homekeycore.ts, github.com/rudra-avatar/Hearth, MIT): Input
+ * Hook's library, libinputhookpp.so, is put into LG's input processes by ezinject, both carried
+ * unchanged in homehook/ (see THIRD-PARTY.md), and an entry in Input Hook's keybinds.json makes it
+ * take the Home key from LG and run a command. The same processes, logs and marker as Hearth and
+ * Input Hook: where either has started the hook already in this boot, it is not started again, and
+ * the file is shared, so only Lightkeeper's own entries are ever written or taken out, never the
+ * file. Its entry opens Lightkeeper while the app is there, else LG's Home (LG_HOME_SCRIPT), so one
+ * left behind never leaves the key dead. The hook lives in memory only: off, the entries go and the
+ * hook, still there until the TV restarts, passes every key on. The cat stops only once a hook says
+ * it started and the entries are Lightkeeper's.
+ */
+var KEYBINDS = process.env.LIGHTKEEPER_KEYBINDS || '/home/root/.config/lginputhook/keybinds.json';
+var PROC = process.env.LIGHTKEEPER_PROC || '/proc';
+var HOOK_TMP = process.env.LIGHTKEEPER_HOOK_TMP || '/tmp';
+var EZINJECT = process.env.LIGHTKEEPER_EZINJECT || path.join(HERE, 'homehook', 'ezinject');
+var HOOK_LIB = path.join(HERE, 'homehook', 'libinputhookpp.so');
+var HOOK_MARK = path.join(HOOK_TMP, 'inputhook'); // Input Hook's and Hearth's
+var OWN_HOOK = path.join(HOOK_TMP, 'lightkeeper.hook'); // "name pid" of each process Lightkeeper put it in
+var LG_HOME_SCRIPT = path.join(DATA, 'lghome.sh');
+// Hearth's processes; LG's three Home codes (773 RF_HOME, 774 HOME_US, 125 HOME), as Hearth's guard binds them.
+var HOOK_TARGETS = ['RELEASE', 'lginput2', 'micomservice', 'tvservice', 'testapp'];
+var HOOK_CODES = ['773', '774', '125'];
+// 'off', 'starting', 'on', 'other' (another app's hook), 'taken' (a Home code is another app's),
+// 'unreadable' (keybinds.json left alone) or 'failed'.
+var hookState = 'off', hookOn = false, hookSince = 0, hookTried = null, hookTidy = true;
+
+// Only what setBinds writes: an entry set by hand to open Lightkeeper, as the README's for lginputhook, is not.
+function isOurs(b) { return !!b && b.action === 'exec' && String(b.command).indexOf(LG_HOME_SCRIPT) !== -1; }
+
+// Full paths: the hook runs it from LG's process, whose PATH is not known.
+function hookCommand() {
+  return "if [ -f '" + APP_DIR + "/appinfo.json' ]; then " + LUNA_SEND + " -n 1 luna://com.webos.applicationManager/launch " +
+    "'{\"id\":\"" + APP_ID + "\"}'; else /bin/sh '" + LG_HOME_SCRIPT + "'; fi";
+}
+
+/*
+ * Lightkeeper's entries put in (on) or taken out of keybinds.json, every other entry as it was. With a
+ * Home code another app has, none are put in: that one is left to it. Returns {mine, taken}, or null
+ * when the file cannot be read or written: then nothing is written, or the buttons set in Input Hook or
+ * Hearth would be lost (Hearth's parseKeybinds).
+ */
+function setBinds(on) {
+  var text = null, binds = {}, mode = 420;
+  try { text = fs.readFileSync(KEYBINDS, 'utf8'); mode = fs.statSync(KEYBINDS).mode & 511; } catch (e) { if (e.code !== 'ENOENT') return null; }
+  if (text === null && !on) return { mine: 0, taken: false };
+  if (text !== null && text.replace(/\s+/g, '')) {
+    try { binds = JSON.parse(text); } catch (e) { return null; }
+    if (!binds || typeof binds !== 'object' || Array.isArray(binds)) return null;
+  }
+  var before = JSON.stringify(binds), want = { action: 'exec', command: hookCommand() }, out = { mine: 0, taken: false };
+  out.taken = on && HOOK_CODES.some(function (c) { return binds[c] && !isOurs(binds[c]); });
+  if (out.taken) on = false;
+  Object.keys(binds).forEach(function (k) {
+    if (isOurs(binds[k]) && !(on && HOOK_CODES.indexOf(k) !== -1 && JSON.stringify(binds[k]) === JSON.stringify(want))) delete binds[k];
+  });
+  if (on) HOOK_CODES.forEach(function (c) { binds[c] = want; out.mine++; });
+  if (JSON.stringify(binds) !== before) {
+    [path.dirname(path.dirname(KEYBINDS)), path.dirname(KEYBINDS)].forEach(function (d) { try { fs.mkdirSync(d); } catch (e) {} });
+    try { writeAtomic(KEYBINDS, JSON.stringify(binds), mode); } catch (e) { log('home key: ' + e.message); return null; }
+    log('home key: ' + (on ? 'entries for Lightkeeper in ' : 'Lightkeeper\'s entries taken out of ') + KEYBINDS);
+  }
+  return out;
+}
+
+/*
+ * LG's Home, which webOS 3 shows over the app in front and has no app for: one Home press (773, as
+ * Hearth's lghome.sh) written to the remote's device, a device named as a remote first. The hook sits
+ * before that device and lets it through. Kept in DATA, which the TV's own removal of the app leaves.
+ */
+function lgHomeScript() {
+  var d = remoteDevices().sort(function (a, b) { return (/RCU/.test(b.name) ? 1 : 0) - (/RCU/.test(a.name) ? 1 : 0); })[0];
+  if (!d || !eventBytes) return;
+  var ev = function (type, code, value) {
+    var b = Buffer.alloc ? Buffer.alloc(eventBytes) : new Buffer(eventBytes);
+    if (!Buffer.alloc) b.fill(0);
+    b.writeUInt16LE(type, eventBytes - 8); b.writeUInt16LE(code, eventBytes - 6); b.writeInt32LE(value, eventBytes - 4);
+    return b;
+  };
+  var bytes = Buffer.concat([ev(1, 773, 1), ev(0, 0, 0), ev(1, 773, 0), ev(0, 0, 0)]), esc = '';
+  for (var i = 0; i < bytes.length; i++) esc += '\\' + ('00' + bytes[i].toString(8)).slice(-3);
+  var text = '#!/bin/sh\n# LG\'s Home, written by Lightkeeper: one Home press on ' + where(d) + '.\nprintf \'' + esc + '\' > ' + path.join(DEV_INPUT, d.event) + '\n';
+  var now = null;
+  try { now = fs.readFileSync(LG_HOME_SCRIPT, 'utf8'); } catch (e) {}
+  if (now === text) return;
+  if (!fs.existsSync(DATA)) fs.mkdirSync(DATA, 448);
+  writeAtomic(LG_HOME_SCRIPT, text, 448);
+}
+
+function hookLog(name) { return path.join(HOOK_TMP, 'lginput-hook-' + name + '.log'); }
+function hookReady(name) { try { return /InputHook initialized/.test(fs.readFileSync(hookLog(name), 'utf8')); } catch (e) { return false; } }
+
+// The processes Lightkeeper put the hook in, {pid: {name, at, n}}, read back after a restart of the
+// server, as for an update: none of them gets it twice.
+function ownHook() {
+  var t = {};
+  try {
+    fs.readFileSync(OWN_HOOK, 'utf8').split('\n').forEach(function (l) {
+      var m = /^(\S+) (\d+)$/.exec(l);
+      if (m) t[m[2]] = { name: m[1], at: 0, n: 2 };
+    });
+  } catch (e) {}
+  return t;
+}
+
+/*
+ * Into each of Hearth's processes once, and once more if its log does not say it started within 10 s,
+ * as Hearth does. One that started again, as after standby, has a new pid and gets it again. After
+ * three minutes, while every process it went into is still there and started, /proc is not read.
+ * True once one has started.
+ */
+function injectHook() {
+  var pids = Object.keys(hookTried), now = Date.now();
+  // For three minutes after turning on or a start, as Hearth watches at boot, /proc is read at each look.
+  if (now - hookSince >= 180000 && pids.length && pids.every(function (p) { return fs.existsSync(path.join(PROC, p)) && hookReady(hookTried[p].name); })) return true;
+  var targets = {};
+  try {
+    fs.readdirSync(PROC).forEach(function (p) {
+      if (!/^\d+$/.test(p)) return;
+      var c = '';
+      try { c = fs.readFileSync(path.join(PROC, p, 'comm'), 'utf8').trim(); } catch (e) {}
+      if (HOOK_TARGETS.indexOf(c) !== -1) targets[p] = c;
+    });
+  } catch (e) {}
+  pids.forEach(function (p) { if (!targets[p]) delete hookTried[p]; });
+  try { fs.chmodSync(EZINJECT, 493); } catch (e) {}
+  Object.keys(targets).forEach(function (pid) {
+    var name = targets[pid], t = hookTried[pid] || { name: name, at: 0, n: 0 };
+    if (t.n >= 2 || t.n && (now - t.at < 10000 || hookReady(name))) return;
+    hookTried[pid] = { name: name, at: now, n: t.n + 1 };
+    try {
+      fs.writeFileSync(hookLog(name), '');
+      var out = fs.openSync(path.join(HOOK_TMP, 'ezinject-' + name + '.log'), 'w');
+      var child = spawn(EZINJECT, ['-l', hookLog(name), pid, HOOK_LIB], { stdio: ['ignore', out, out], detached: true });
+      child.on('error', function (e) { log('home key: ezinject: ' + e.message); });
+      child.unref();
+      fs.closeSync(out);
+      log('home key: putting the key hook in ' + name + ' (' + pid + ')');
+    } catch (e) { log('home key: ' + e.message); }
+  });
+  try {
+    fs.writeFileSync(OWN_HOOK, Object.keys(hookTried).map(function (p) { return hookTried[p].name + ' ' + p + '\n'; }).join(''));
+  } catch (e) {}
+  return Object.keys(hookTried).some(function (p) { return hookReady(hookTried[p].name); });
+}
+
+// At each remoteTick: the entries and the hook as the switch says.
+function hookTick() {
+  var was = hookState, b, ready;
+  if (!(config.homeOnly && config.key === 'home') || keyFilters) {
+    hookOn = false; hookState = 'off';
+    if (hookTidy || was !== 'off') { hookTidy = false; setBinds(false); }
+  } else if (remoteMode === 'open') {
+    if (was === 'off') hookSince = Date.now();
+    if (!hookTried) hookTried = ownHook();
+    hookTidy = true;
+    b = setBinds(true);
+    if (!b) { hookOn = false; hookState = 'unreadable'; }
+    else if (b.taken) { hookOn = false; hookState = 'taken'; }
+    else {
+      lgHomeScript();
+      // Started in this boot by Input Hook or Hearth: theirs is used, and no second one put in.
+      if (!Object.keys(hookTried).length && fs.existsSync(HOOK_MARK) && HOOK_TARGETS.some(hookReady)) { ready = true; hookState = 'other'; }
+      else {
+        ready = injectHook();
+        if (ready) { try { fs.writeFileSync(HOOK_MARK, ''); } catch (e) {} }
+        hookState = ready ? 'on' : Date.now() - hookSince < 180000 ? 'starting' : 'failed';
+      }
+      hookOn = ready && b.mine > 0;
+    }
+  }
+  if (hookState !== was) log('home key: ' + hookState);
+}
 
 /* ---------- Lightkeeper among the TV's inputs ---------- */
 
@@ -1136,6 +1321,8 @@ function uninstall(removeApp, cb) {
     input(false, function (state) {
       setInputStatus(state);
       try { fs.unlinkSync(HOOK); } catch (e) {}
+      // Before DATA, which holds the LG's Home its entries fall back to.
+      if (!setBinds(false)) log('uninstall: ' + KEYBINDS + ' cannot be read, left as it is');
       try { rmrf(DATA); } catch (e) { log('uninstall: ' + e.message); }
       try { rmrf(OWN); } catch (e) {} // not the TV installer's files: not left to it to remove
       try { fs.unlinkSync(KEY_TEST); } catch (e) {}
@@ -1733,6 +1920,7 @@ function handle(req, res) {
           else if (has(change, 'preset') && config.background.custom) config.background = { custom: false, rev: (config.background.rev || 0) + 1 };
           try { saveConfig(); } catch (e) { return send(res, 500, { ok: false, error: e.message }); }
           syncOwn();
+          if (has(change, 'homeOnly')) remoteTick();
           if (!has(change, 'key')) return send(res, 200, { ok: true, config: publicConfig(), keyStatus: keyWord() });
           applyKey(config.key, function (state2) {
             setKeyStatus(state2, true);

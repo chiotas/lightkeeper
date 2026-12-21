@@ -562,6 +562,11 @@ footer a { color: var(--muted); }
           <select id="key"></select>
         </div>
         <p class="note" id="key-note" aria-live="polite"></p>
+        <div class="row" id="home-only-row" hidden>
+          <label for="home-only"><span data-t="homeOnly">Home opens only Lightkeeper</span><span class="sub" data-t="homeOnlyLede">Takes the Home key from LG with Input Hook's key hook, as Hearth does: LG's Home bar no longer opens with it, and Down on Lightkeeper opens it. Turned off, the key is LG's again at once. Experimental.</span></label>
+          <input type="checkbox" class="switch" id="home-only" role="switch">
+        </div>
+        <p class="note" id="home-only-note" aria-live="polite"></p>
         <div class="row">
           <label for="power"><span data-t="power">Open at power on</span><span class="sub" data-t="powerLede">When the TV comes on over an input or LG's Home.</span></label>
           <input type="checkbox" class="switch" id="power" role="switch">
@@ -699,6 +704,12 @@ footer a { color: var(--muted); }
       noglasshouse: 'GlassHouse is not installed, so the key cannot be changed.', failed: 'The TV did not take the change. Try again.',
       unsupported: 'This TV has no key filters for GlassHouse to use, so the key stays LG\'s. Back from the last app still comes here, and Lightkeeper opens at power on; the README has another way to map a button.',
       reading: 'Read from the remote by Lightkeeper itself: this TV has no key filters for GlassHouse to use, as on webOS 2 and 3. LG gets the key too.',
+      hooked: 'Lightkeeper alone has the Home key: LG\'s Home bar no longer opens with it.',
+      homeOnly: 'Home opens only Lightkeeper', homeOnlyLede: 'Takes the Home key from LG with Input Hook\'s key hook, as Hearth does: LG\'s Home bar no longer opens with it, and Down on Lightkeeper opens it. Turned off, the key is LG\'s again at once. Experimental.',
+      hookStarting: 'Starting the key hook…', hookOther: 'Using the key hook that Input Hook or Hearth started on this TV.',
+      hookTaken: 'In Input Hook\'s keybinds.json the Home key is already set for another app: that is left as it is, and Lightkeeper takes nothing.',
+      hookUnreadable: 'Input Hook\'s keybinds.json cannot be read, so it was left as it is: the key works as before.',
+      hookFailed: 'The key hook did not start on this TV: the key works as before, and LG gets it too.',
       startTile: 'At start, select', startLast: 'Last opened', startFirst: 'First', hideGear: 'Hide the settings gear',
       hideGearLede: 'The settings stay at ', hideGearEnd: ', from a phone or computer.',
       openApps: 'Open apps button', openAppsLede: 'At the end of the row: it lists the apps open on the TV and closes them.',
@@ -1880,6 +1891,28 @@ footer a { color: var(--muted); }
   }
   $('key').onchange = function () { save({ key: this.value }); };
   $('power').onchange = function () { save({ openAtPowerOn: this.checked }); };
+  // Shown where the remote is read for the key (webOS 2 and 3), or while on; the hook's word asked again while it starts.
+  function homeOnlyNote() {
+    $('home-only-row').hidden = !(cfg.homeOnlyHere || cfg.homeOnly);
+    $('home-only').checked = !!cfg.homeOnly;
+    var w = { starting: t.hookStarting, other: t.hookOther, taken: t.hookTaken, unreadable: t.hookUnreadable, failed: t.hookFailed }[cfg.homeOnly && cfg.hookStatus];
+    $('home-only-note').textContent = w || '';
+    $('home-only-note').className = 'note' + (cfg.hookStatus === 'failed' || cfg.hookStatus === 'unreadable' ? ' err' : '');
+  }
+  function followHook() {
+    homeOnlyNote();
+    if (!cfg.homeOnly || cfg.hookStatus !== 'starting') return;
+    setTimeout(function () {
+      api('GET', '/api/config', null, function (r) {
+        if (!r) return;
+        cfg.hookStatus = r.hookStatus;
+        cfg.keyStatus = r.keyStatus;
+        keyNote(r.keyStatus);
+        followHook();
+      });
+    }, 3000);
+  }
+  $('home-only').onchange = function () { save({ homeOnly: this.checked }, followHook); };
   // As the TV left it: a TV that refuses it, or does not answer, puts the switch back.
   function inputNote(state) {
     var n = $('input-note');
@@ -2280,6 +2313,7 @@ footer a { color: var(--muted); }
     $('power').checked = cfg.openAtPowerOn;
     $('tv-input').checked = !!cfg.tvInput;
     inputNote(cfg.inputStatus);
+    followHook();
     $('open-apps').checked = !!cfg.openApps;
     $('two-rows').checked = !!cfg.twoRows;
     $('hide-gear').checked = !!cfg.hideGear;

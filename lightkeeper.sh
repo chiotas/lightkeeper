@@ -33,7 +33,7 @@ for f, pat in (('index.html', r"APP_VERSION = '([^']+)'"), ('service/server.js',
     m = re.search(pat, open(os.path.join(app, f)).read())
     if not m or m.group(1) != version:
         sys.exit('version mismatch: app/%s says %s, appinfo.json %s' % (f, m and m.group(1), version))
-EXEC = {'service/lightkeeper-init', 'service/setup.sh'}
+EXEC = {'service/lightkeeper-init', 'service/setup.sh', 'service/homehook/ezinject'}
 now = int(time.time())
 
 def tar(entries):

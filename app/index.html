@@ -515,7 +515,8 @@ document.addEventListener('keydown', function (e) {
   else if (e.keyCode === 13) lancia(sel);
   else if (e.keyCode === 38 && seconda && sel >= seconda) seleziona(vicina(true));
   else if (e.keyCode === 40 && seconda && sel < seconda) seleziona(vicina(false));
-  else if (e.keyCode === 40) apri(LG_HOME); // Down: LG's Home
+  // Down: LG's Home. While the key hook has Home (webOS 2 and 3, no app for it), one Home press the hook lets through.
+  else if (e.keyCode === 40) { if (cfg.keyStatus === 'hooked') luna(EXEC, { command: 'sh /var/lib/lightkeeper/lghome.sh' }); else apri(LG_HOME); }
   else if (e.keyCode === 461 && sistema) sistema.platformBack(); // Back
   else return;
   e.preventDefault();
