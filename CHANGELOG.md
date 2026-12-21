@@ -2,7 +2,10 @@
 
 ## Unreleased
 
+## Unreleased
+
 - **Switching from one app to another no longer opens Lightkeeper** ([#23](https://github.com/chiotas/lightkeeper/issues/23)). On an LG 55NANO796PC with webOS 6.5.3, AmazOff's *Launch Target App* and launching an app from the Homebrew Channel opened Lightkeeper instead of the app: those apps stop right after launching the other one, and with the key on *Home* the stop of the app in front was taken for Back. Now a stop within 10 seconds of another app's launch is not. Back from the app that was launched still opens Lightkeeper. Tried in the checks with the events of both cases; not tried on that TV.
+- **The Home fits a window of another size** ([#27](https://github.com/chiotas/lightkeeper/issues/27)). On an LG 43LH6047 with webOS 3.4 the Home took only the top left quarter of the screen: it is drawn for a window of 1920 by 1080, and that TV gave it another size. Now the Home is scaled to fit the window it gets. Where the window is 1920 by 1080, as on every TV reported so far, nothing changes. Tried in the checks and in a computer's browser at 960, 1920 and 3840 pixels wide; not tried on that TV.
 
 ## 1.1.2 (20 December 2026)
 

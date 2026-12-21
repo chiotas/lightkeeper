@@ -977,6 +977,22 @@ document.addEventListener('webOSRelaunch', function () {
   });
 });
 
+
+// The Home is drawn for a window of 1920 by 1080. A TV that gives it another size, as a
+// 43LH6047 with webOS 3.4 did (#27: the Home in the top left quarter), gets it scaled to
+// fit; one that gives 1920 by 1080, as every TV so far, gets nothing at all.
+function scalaFinestra(w, h) {
+  if (!(w > 0) || !(h > 0)) return 1;
+  var k = Math.min(w / 1920, h / 1080);
+  return Math.abs(k - 1) < 0.01 ? 1 : k;
+}
+function adattaFinestra() {
+  var k = scalaFinestra(window.innerWidth, window.innerHeight), s = document.body.style;
+  s.webkitTransformOrigin = s.transformOrigin = k === 1 ? '' : '0 0';
+  s.webkitTransform = s.transform = k === 1 ? '' : 'scale(' + k + ')';
+}
+adattaFinestra();
+window.addEventListener('resize', adattaFinestra);
 disegna();
 controlla(5);
 chiediAperte();
