@@ -243,6 +243,21 @@ assert.equal(runSetup({ LIGHTKEEPER_UID: '0' }), '{"ok":true}\n', 'as before');
 assert.equal(fs.readlinkSync(path.join(hookDir, '60-lightkeeper')), path.join(setupDir, 'lightkeeper-init'));
 // The Home reads the Homebrew Channel's answer to it: the line it shows, or '' when the setup ran.
 var homeScript = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 'utf8'), esiti = {};
+// A window of another size than 1920 by 1080 (#27): the Home scaled to fit it, from the top left corner;
+// at 1920 by 1080, or when the TV says nothing, no scale at all, as up to 1.1.2.
+var scale = {};
+require('vm').runInNewContext(homeScript.slice(homeScript.indexOf('function scalaFinestra('), homeScript.indexOf('\nfunction adattaFinestra(')), scale);
+assert.equal(scale.scalaFinestra(1920, 1080), 1); assert.equal(scale.scalaFinestra(1921, 1080), 1); assert.equal(scale.scalaFinestra(0, 0), 1); assert.equal(scale.scalaFinestra(undefined, undefined), 1);
+assert.equal(scale.scalaFinestra(3840, 2160), 2); assert.equal(scale.scalaFinestra(960, 540), 0.5); assert.equal(scale.scalaFinestra(1280, 720), 2 / 3);
+assert.equal(scale.scalaFinestra(3840, 1080), 1, 'the smaller side decides');
+var adattati = [], corpo = { style: {} };
+require('vm').runInNewContext(homeScript.slice(homeScript.indexOf('function scalaFinestra('), homeScript.indexOf('\nadattaFinestra();')) + '\nadattaFinestra();',
+  { window: { innerWidth: 3840, innerHeight: 2160 }, document: { body: corpo }, Math: Math });
+assert.deepEqual([corpo.style.webkitTransform, corpo.style.transform, corpo.style.webkitTransformOrigin], ['scale(2)', 'scale(2)', '0 0']);
+corpo = { style: {} };
+require('vm').runInNewContext(homeScript.slice(homeScript.indexOf('function scalaFinestra('), homeScript.indexOf('\nadattaFinestra();')) + '\nadattaFinestra();',
+  { window: { innerWidth: 1920, innerHeight: 1080 }, document: { body: corpo }, Math: Math });
+assert.deepEqual([corpo.style.webkitTransform, corpo.style.transform], ['', '']);
 require('vm').runInNewContext(homeScript.slice(homeScript.indexOf('function esitoSetup'), homeScript.indexOf('\nfunction controlla(')), esiti);
 assert.equal(esiti.esitoSetup({ returnValue: true, stdoutString: '{"ok":true}\n' }), '');
 assert.equal(esiti.esitoSetup({ returnValue: true, stdoutString: noRoot }), 'Setup failed: the Homebrew Channel is not running as root');
