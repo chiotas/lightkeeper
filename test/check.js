@@ -412,6 +412,16 @@ assert.deepEqual(replayLife(['50 foreground ' + LK + ' card', '60 foreground ' +
 assert.deepEqual(replayLife(['50 foreground amazon card', '51 foreground com.webos.app.voice', '52 stop com.webos.app.voice']), []);
 assert.deepEqual(replayLife(['50 foreground com.webos.app.hdmi3 card', '52 stop com.webos.app.hdmi3']), []);
 assert.deepEqual(replayLife(backOut, 'Active Standby'), []);
+// An app that launches another and stops before it is in front (#23, AmazOff and the Homebrew Channel on a
+// 55NANO796PC, 20/12): no Back. Back from the app it launched still is one; and a launch 10 s or more before is not counted.
+var amazoff = ['50 foreground com.amazoff.patcher card', '62 launch amazon', '62 stop com.amazoff.patcher'];
+assert.deepEqual(replayLife(amazoff.concat(['63 foreground amazon card'])), []);
+assert.deepEqual(replayLife(amazoff.concat(['63 foreground amazon card', '90 background amazon', '90 stop amazon'])), ['open (stop amazon)']);
+assert.deepEqual(replayLife(['50 foreground org.webosbrew.hbchannel card', '60 launch netflix', '61 stop org.webosbrew.hbchannel', '62 foreground netflix card']), []);
+assert.deepEqual(replayLife(['50 foreground com.amazoff.patcher card', '51 launch amazon', '62 stop com.amazoff.patcher']), ['open (stop com.amazoff.patcher)']);
+// LG's Home launched, or Lightkeeper, does not count as such a launch.
+assert.deepEqual(replayLife(['50 foreground amazon card', '55 launch ' + LGHOME, '56 stop amazon']), ['open (stop amazon)']);
+assert.deepEqual(replayLife(['50 foreground amazon card', '55 launch ' + LK, '56 stop amazon']), ['open (stop amazon)']);
 assert.ok(!fs.existsSync(path.join(env.LIGHTKEEPER_TVWEB, 'remotekeys.json')));
 // An entry left by 1.0.1 or 1.0.2 is taken out, GlassHouse's own keys stay.
 fs.writeFileSync(path.join(env.LIGHTKEEPER_TVWEB, 'remotekeys.json'), JSON.stringify({ keys: { red: 'some.app' }, home: 'io.github.chiotas.lightkeeper' }));

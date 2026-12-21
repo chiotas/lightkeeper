@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Switching from one app to another no longer opens Lightkeeper** ([#23](https://github.com/chiotas/lightkeeper/issues/23)). On an LG 55NANO796PC with webOS 6.5.3, AmazOff's *Launch Target App* and launching an app from the Homebrew Channel opened Lightkeeper instead of the app: those apps stop right after launching the other one, and with the key on *Home* the stop of the app in front was taken for Back. Now a stop within 10 seconds of another app's launch is not. Back from the app that was launched still opens Lightkeeper. Tried in the checks with the events of both cases; not tried on that TV.
+
 ## 1.1.2 (20 December 2026)
 
 - **The random background can change every few minutes** ([#24](https://github.com/chiotas/lightkeeper/issues/24)), as asked for an LG 55UH750V with webOS 3.4. Under *Random each time the TV turns on*, the settings have *Change it every few minutes*, off until you turn it on, and then *Minutes between pictures*: 30 seconds, or 1, 5, 10, 30 or 60 minutes, with 5 when the switch is turned on. Once that long has gone by since the last pick, another of the pictures ticked comes, never the same one twice in a row, when the Home reads its settings, every 4 seconds while it is on screen. Any read of them counts, as when the settings page opens; a save does not. The Home reads nothing while it is hidden, so when it is back after the time has gone by, its first read changes it. The change is a plain cut, as at power on, and only the picture is put on again: the tile selected stays where it is. Lightkeeper's server picks it, so the settings' preview shows the same one when the page opens or saves, and keeps it in `background-session.json` with the time it was picked: a restart of the server, as for an update, keeps the count. A new time the TV is on still picks one, as before, and the minutes count from it.

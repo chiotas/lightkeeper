@@ -78,11 +78,19 @@ su_davanti() {
 # after Lightkeeper otherwise: its Down arrow opens LG's Home on purpose. Screen savers
 # and overlays do not count. $1 the event, $2 the app, $3 card for a full-screen
 # window, $4 the time in s.
-ritorno=0
+# An app that launches another and then stops, as AmazOff and the Homebrew Channel do on
+# a 55NANO796PC with webOS 6.5.3 (#23, 20/12), is no Back: the stop of the app in front is
+# not taken for one within 10 s of another app's launch. Not LG's Home, launched by sam
+# after a Back, nor Lightkeeper, nor the app that stops, which may be Backed out of soon.
+ritorno=0 lanciata= lanciata_t=0
 su_evento() {
   case "$1" in
+    launch)
+      case "$2" in "$APP"|com.webos.app.home|"") ;; *) lanciata=$2 lanciata_t=$4 ;; esac ;;
     stop)
-      if [ "$2" = "$prima" ] && vera "$2" && acceso && set_to key '"home"'; then
+      if [ "$2" = "$prima" ] && [ -n "$lanciata" ] && [ "$lanciata" != "$2" ] && [ $(( $4 - lanciata_t )) -le 10 ]; then
+        diario "$2 closed after launching $lanciata: not a Back"
+      elif [ "$2" = "$prima" ] && vera "$2" && acceso && set_to key '"home"'; then
         ritorno=$4
         diario "$2 closed: opening Lightkeeper"
         lancia "$APP"
@@ -108,10 +116,11 @@ sopra_home() {
   pausa 2000000; [ "$(davanti)" = com.webos.app.home ] && { diario "still LG's Home: again"; lancia "$APP"; }
 }
 # One line of getAppLifeEvents, as luna-send prints it: evento (stop,
-# foreground or nothing else), app and card for a full-screen window.
+# foreground, launch or nothing else), app and card for a full-screen window.
 evento_da() {
   case "$1" in
     *'"event":"stop"'*) evento=stop ;; *'"event":"foreground"'*) evento=foreground ;;
+    *'"event":"launch"'*) evento=launch ;;
     *) evento= ; return ;;
   esac
   app=$(echo "$1" | sed -n 's/.*"appId" *: *"\([^"]*\)".*/\1/p')
