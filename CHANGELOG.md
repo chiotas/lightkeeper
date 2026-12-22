@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.4 (22 December 2026)
 
 - **The background shows sooner when the Home comes back** ([#24](https://github.com/chiotas/lightkeeper/issues/24)). On an LG 55UH750V with webOS 3.4, back on the Home with the Home key, the clock and the tiles came at once and the picture 1 to 2 seconds later, 3 to 4 for a picture of one's own. Now, when nothing is on screen yet and the picture takes longer than 300 ms, its small copy shows meanwhile, then the picture itself. Where the picture is there in time, as on a C1, nothing changes. Tried in the checks; not tried on that TV.
 
