@@ -395,11 +395,25 @@ var CARDS = '<svg viewBox="0 0 256 256" fill="currentColor" aria-hidden="true"><
  * The background is put on once its picture has loaded, never drawn in strips over
  * another: at power on an uploaded picture came in over the app's own one.
  */
+// The small copy of a background, 384 px wide: the app's own beside this page, a picture uploaded
+// from the server; none for the one picture of 1.0.x (background.jpg).
+function miniatura(url) {
+  var m = /(?:^|\/)backgrounds\/([a-z0-9-]+)\.jpg$/.exec(url) || /(?:^|\/)(?:own|mine)\/(my-[0-9a-f]{8})\.jpg(?:\?|$)/.exec(url);
+  return !m ? '' : /^my-/.test(m[1]) ? server() + '/mine/' + m[1] + '-thumb.jpg' : 'backgrounds/thumbs/' + m[1] + '.jpg';
+}
 var sfondoMesso = '', sfondoChiesto = '';
 function sfondo(url, riserva) {
   if (url === sfondoMesso || url === sfondoChiesto) return;
   sfondoChiesto = url;
-  var img = new Image();
+  var img = new Image(), piccola = sfondoMesso ? '' : miniatura(url);
+  // Nothing on screen yet (#24: on a webOS 3.4 the Home came back with the clock and the tiles at once,
+  // the picture 1 to 4 s later): if the picture takes over 300 ms, its small copy meanwhile.
+  if (piccola) setTimeout(function () {
+    if (sfondoChiesto !== url || sfondoMesso) return;
+    var p = new Image();
+    p.onload = function () { if (sfondoChiesto === url && !sfondoMesso) document.body.style.backgroundImage = 'url(' + piccola + ')'; };
+    p.src = piccola;
+  }, 300);
   img.onload = function () {
     if (sfondoChiesto !== url) return;
     sfondoMesso = url;

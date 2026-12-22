@@ -640,13 +640,37 @@ var homeHtml = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.html'), 
 assert.ok(/allineaOra\(ora, meteoEl, cfg\)/.test(homeHtml), 'the Home lines the clock up');
 // The Home's background: the app's own beside the page; a picture uploaded first as the server's copy
 // beside the page, there at power on before the server is up, and from the server while it is not there.
-var fondi = { document: { body: { style: {} } }, server: function () { return 'http://127.0.0.1:8090'; } };
+var fondi = { document: { body: { style: {} } }, server: function () { return 'http://127.0.0.1:8090'; }, setTimeout: function () {} };
 var chieste = [], copie = {};
 fondi.Image = function () {
   var img = this;
   Object.defineProperty(img, 'src', { set: function (u) { chieste.push(u); (/^own\//.test(u) && !copie[u] ? img.onerror : img.onload)(); } });
 };
-vm.runInNewContext(homeHtml.slice(homeHtml.indexOf('var sfondoMesso'), homeHtml.indexOf('\nfunction disegna(')), fondi);
+vm.runInNewContext(homeHtml.slice(homeHtml.indexOf('// The small copy of a background'), homeHtml.indexOf('\nfunction disegna(')), fondi);
+// The small copy of each background (#24): the app's own beside the page, an uploaded one from the server.
+assert.equal(fondi.miniatura('backgrounds/night.jpg'), 'backgrounds/thumbs/night.jpg');
+assert.equal(fondi.miniatura('own/my-0123abcd.jpg'), 'http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg');
+assert.equal(fondi.miniatura('http://127.0.0.1:8090/mine/my-0123abcd.jpg?s=7'), 'http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg');
+assert.equal(fondi.miniatura('http://127.0.0.1:8090/background.jpg?rev=4&s=7'), '');
+// With nothing on screen and a picture slower than 300 ms, its small copy first, then the picture;
+// a picture in time, or one coming over another already on screen, never shows a small copy.
+(function () {
+  var timers = [], imgs = [], ctx = { document: { body: { style: {} } }, server: fondi.server,
+    setTimeout: function (f, ms) { timers.push([f, ms]); }, Image: function () { imgs.push(this); } };
+  vm.runInNewContext(homeHtml.slice(homeHtml.indexOf('// The small copy of a background'), homeHtml.indexOf('\n/*\n * Where the background is')), ctx);
+  var style = ctx.document.body.style;
+  ctx.sfondo('own/my-0123abcd.jpg');
+  assert.equal(timers.length, 1); assert.equal(timers[0][1], 300);
+  timers[0][0](); imgs[1].onload();
+  assert.equal(style.backgroundImage, 'url(http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg)', 'small copy first');
+  imgs[0].onload();
+  assert.equal(style.backgroundImage, 'url(own/my-0123abcd.jpg)', 'then the picture');
+  ctx.sfondo('backgrounds/night.jpg');
+  assert.equal(timers.length, 1, 'over a picture on screen, no small copy');
+  ctx.sfondoMesso = ''; timers = []; style.backgroundImage = '';
+  ctx.sfondo('backgrounds/dawn.jpg'); imgs[imgs.length - 1].onload(); timers[0][0]();
+  assert.equal(imgs.length, 4, 'in time: the small copy not even asked'); assert.equal(style.backgroundImage, 'url(backgrounds/dawn.jpg)');
+})();
 function fondo(c) { return JSON.parse(JSON.stringify(fondi.fondo(c))); }
 assert.deepEqual(fondo({ preset: 'night', background: { custom: false, rev: 2 } }), ['backgrounds/night.jpg']);
 assert.deepEqual(fondo({ preset: 'night', background: { custom: true, id: 'my-0123abcd', rev: 4 }, started: 7 }),
