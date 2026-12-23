@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.5 (23 December 2026)
 
 - **On webOS 2 and 3, a background from the first moment** ([#24](https://github.com/chiotas/lightkeeper/issues/24)). With 1.1.4 an LG 55UH750V with webOS 3.4 still showed black for a second when the Home came back: with a random background the Home waits up to 0.8 seconds for the server to say which picture it is, and the small copy came 0.3 seconds after. On webOS 2 and 3 the small copy of the last picture now goes on at once. With a random background, as the TV comes on, that may be the picture of the time before, for a moment. From webOS 4 on nothing changes. Tried in the checks and in a computer's browser; not tried on webOS 3.
 
