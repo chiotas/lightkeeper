@@ -652,6 +652,18 @@ assert.equal(fondi.miniatura('backgrounds/night.jpg'), 'backgrounds/thumbs/night
 assert.equal(fondi.miniatura('own/my-0123abcd.jpg'), 'http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg');
 assert.equal(fondi.miniatura('http://127.0.0.1:8090/mine/my-0123abcd.jpg?s=7'), 'http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg');
 assert.equal(fondi.miniatura('http://127.0.0.1:8090/background.jpg?rev=4&s=7'), '');
+// On webOS 2 and 3 alone, the small copy of the last picture at once (#24); nothing with no config kept.
+(function () {
+  var W = 'Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/', style = fondi.document.body.style, was = style.backgroundImage;
+  function primo(ua, c) { style.backgroundImage = ''; fondi.anticipa(W + ua, c); return style.backgroundImage; }
+  var c = { randomBackground: true, backgroundNow: 'my-0123abcd', preset: 'night' }, small = 'url(http://127.0.0.1:8090/mine/my-0123abcd-thumb.jpg)';
+  assert.equal(primo('537.36 (KHTML, like Gecko) Chrome/38.0.2125.122 Safari/537.36 WebAppManager', c), small, 'webOS 3');
+  assert.equal(primo('538.2 (KHTML, like Gecko) Large Screen WebAppManager Safari/538.2', c), small, 'webOS 2');
+  ['53.0.2785.34', '68.0.3440.106', '79.0.3945.79', '120.0.6099.270'].forEach(function (v) { assert.equal(primo('537.36 (KHTML, like Gecko) Chrome/' + v + ' Safari/537.36', c), '', v); });
+  assert.equal(primo('537.36 (KHTML, like Gecko) Chrome/38.0.2125.122 Safari/537.36', null), '', 'first start');
+  assert.ok(/\nanticipa\(navigator\.userAgent, cached\(\)\);\ndisegna\(\);/.test(homeHtml), 'before the Home is drawn');
+  style.backgroundImage = was;
+})();
 // With nothing on screen and a picture slower than 300 ms, its small copy first, then the picture;
 // a picture in time, or one coming over another already on screen, never shows a small copy.
 (function () {

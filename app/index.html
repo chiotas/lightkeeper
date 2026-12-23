@@ -453,6 +453,17 @@ function trasparenze(c) {
     '}nav a{opacity:' + o(c.tilesOpacity, 72) + '}nav a.sel{opacity:' + o(c.selectedOpacity, 100) + '}';
 }
 
+// On webOS 2 and 3 (Chromium 38 or older; webOS 4 has 53) a Home started again waits up to a second for
+// its picture (#24): there, the small copy of the last one goes on at once, and the picture over it.
+function lenta(ua) {
+  var m = /Chrome\/(\d+)/.exec(ua);
+  return /Web0S/i.test(ua) && (!m || +m[1] < 53);
+}
+function anticipa(ua, c) {
+  var p = c && lenta(ua) ? miniatura(fondo(c)[0]) : '';
+  if (p) document.body.style.backgroundImage = 'url(' + p + ')';
+}
+
 function disegna() {
   // Before the tiles are made: one measured at the page's opacity first would fade to its own.
   document.getElementById('trasparenze').textContent = trasparenze(cfg);
@@ -1008,6 +1019,7 @@ function adattaFinestra() {
 }
 adattaFinestra();
 window.addEventListener('resize', adattaFinestra);
+anticipa(navigator.userAgent, cached());
 disegna();
 controlla(5);
 chiediAperte();
