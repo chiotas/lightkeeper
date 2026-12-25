@@ -162,6 +162,8 @@ body.pannello .freccia { visibility: hidden; }
   white-space: nowrap;
 }
 #hint.on { opacity: .8; }
+/* Hidden after a while with nothing pressed (hideTilesAfter): all that hides is named here. */
+body.riposo nav, body.riposo nav.icons a.sel i, body.riposo .freccia, body.riposo #hint { visibility: hidden; }
 /* Home Assistant: its values under the weather, as the weather; a light or switch that is off has its
    icon empty (statoVoce), and with names only, its name fainter. */
 #casa { margin-top: 14px; font-size: 34px; font-weight: 300; opacity: .9; }
@@ -526,12 +528,53 @@ function disegna() {
   aggiorna();
   mettiCasa();
   chiediCasa();
+  sveglia();
 }
+
+/*
+ * Icons that hide, with hideTilesAfter set: that many seconds without a key or a movement of the pointer,
+ * and only the picture stays, with the clock and weather. With 0, no timer. sveglia() shows them and
+ * starts the time again.
+ */
+var riposo = null, nascoste = false, tenuto = 0;
+var punto = '', fermo = ''; // where the pointer is, and where it rested when a key showed them
+function sveglia() {
+  clearTimeout(riposo);
+  if (nascoste) document.body.classList.remove('riposo');
+  nascoste = false;
+  if (cfg.hideTilesAfter > 0) riposo = setTimeout(riposa, cfg.hideTilesAfter * 1000);
+}
+function riposa() {
+  if (document.hidden) return; // started again when the Home shows
+  // Not over the open apps, nor while the Home says why the setup failed.
+  if (!pannello.hidden || cfg.version !== APP_VERSION && setupFallito) return sveglia();
+  nascoste = true;
+  document.body.classList.add('riposo');
+}
+// A key that finds them hidden only shows them, held down too: it acts when pressed again. Where the
+// engine has no e.repeat, once it has been let go.
+function soloSveglia(e) {
+  if (nascoste) { tenuto = e.keyCode; fermo = punto; }
+  else if (e.keyCode !== tenuto || e.repeat === false) tenuto = 0;
+  sveglia();
+  return tenuto !== 0;
+}
+document.addEventListener('keyup', function () { tenuto = 0; });
+document.addEventListener('click', function (e) {
+  if (nascoste) { e.stopPropagation(); e.preventDefault(); }
+  sveglia();
+}, true);
+// Shown by a key under a pointer at rest, a tile gets a mouseover from Chromium: the one selected stays.
+document.addEventListener('mouseover', function (e) {
+  if (fermo && fermo === e.clientX + ',' + e.clientY) e.stopPropagation();
+}, true);
+document.addEventListener('visibilitychange', sveglia);
 
 document.addEventListener('keydown', function (e) {
   // The arrows put the Magic Remote in its five-way mode, without the pointer; webOS 1 says so with keys.
   if (e.keyCode >= 37 && e.keyCode <= 40 || e.keyCode === 1537) conPuntatore(false);
   if (e.keyCode === 1536) conPuntatore(true);
+  if (e.keyCode !== 1536 && e.keyCode !== 1537 && soloSveglia(e)) return e.preventDefault();
   if (!pannello.hidden) return tastoPannello(e);
   // With two rows, Left and Right stay in the row; Up and Down go from one row to the other,
   // and Down on the lower row opens LG's Home, as it always has.
@@ -724,9 +767,19 @@ function scorri(dir, r) {
   f[0].onmouseout = function () { clearTimeout(giro); };
 });
 document.addEventListener('cursorStateChange', function (e) { conPuntatore(!!(e.detail && e.detail.visibility)); });
-document.addEventListener('mousemove', function () { conPuntatore(true); });
+document.addEventListener('mousemove', function (e) {
+  // Chromium also sends one, at the same place, when what is under the pointer changes, as when the tiles hide.
+  var prima = punto;
+  punto = e.clientX + ',' + e.clientY;
+  if (cfg.hideTilesAfter && punto === prima) return;
+  fermo = '';
+  conPuntatore(true);
+  if (prima) sveglia();
+});
 // One step for each turn of the wheel, however many events it sends.
 document.addEventListener('wheel', function (e) {
+  if (nascoste) rotella = Date.now(); // this turn only shows the tiles
+  sveglia();
   if (!pannello.hidden || Date.now() - rotella < 250) return;
   rotella = Date.now();
   scorri(e.deltaY > 0 || e.deltaX > 0 ? 1 : -1);
@@ -935,6 +988,7 @@ function setup() {
     setupFallito = esitoSetup(r);
     if (setupFallito) seleziona(sel);
     leggi();
+    if (setupFallito) sveglia(); // the line, even with the tiles hidden
   });
 }
 // The Homebrew Channel's answer to setup.sh: why it did not run, as a line for the Home, or '' if it did.
@@ -985,6 +1039,7 @@ document.addEventListener('visibilitychange', function () {
 // With a random background, the TV may have just come on: the server is asked first,
 // and the new picture loaded, so the last one does not show; 400 ms at most.
 document.addEventListener('webOSRelaunch', function () {
+  sveglia();
   var fatto = false;
   function mostra() {
     if (fatto) return;

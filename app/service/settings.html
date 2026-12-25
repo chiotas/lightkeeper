@@ -177,8 +177,9 @@ select option, select optgroup { background: var(--raised); color: var(--ink); }
 .seg input:checked + span { background: var(--ink); color: var(--ground); }
 .seg input:focus + span { outline: 2px solid var(--ink); outline-offset: 2px; }
 .seg input:focus:not(:focus-visible) + span { outline: none; }
-/* Six choices in a row: narrower, to fit a phone 320 px wide. */
+/* Six choices in a row, or five with longer words: narrower, to fit a phone 320 px wide. */
 #bg-every-row .seg span { padding: 0 13px; }
+#hide-tiles-row .seg span { padding: 0 10px; }
 
 .switch { -webkit-appearance: none; appearance: none; position: relative; width: 56px; height: 32px; border-radius: 16px;
   background: rgba(244, 241, 236, .2); cursor: pointer; transition: background-color .2s; -webkit-flex-shrink: 0; flex-shrink: 0; }
@@ -403,6 +404,17 @@ footer a { color: var(--muted); }
           <label for="hide-gear"><span data-t="hideGear">Hide the settings gear</span><span class="sub" id="hide-gear-sub"></span></label>
           <input type="checkbox" class="switch" id="hide-gear" role="switch">
         </div>
+        <div class="row" id="hide-tiles-row">
+          <span class="label" id="l-hide" data-t="hideTiles">Hide the tiles after</span>
+          <div class="seg" role="radiogroup" aria-labelledby="l-hide">
+            <label><input type="radio" name="hideTilesAfter" value="0"><span data-t="hideOff">Off</span></label>
+            <label><input type="radio" name="hideTilesAfter" value="10"><span data-t="hide10">10 s</span></label>
+            <label><input type="radio" name="hideTilesAfter" value="30"><span data-t="hide30">30 s</span></label>
+            <label><input type="radio" name="hideTilesAfter" value="60"><span data-t="hide60">1 min</span></label>
+            <label><input type="radio" name="hideTilesAfter" value="300"><span data-t="hide300">5 min</span></label>
+          </div>
+        </div>
+        <p class="note" data-t="hideTilesLede">With nothing pressed for that long, the picture stays with the clock and weather. The first key, or moving the pointer, only brings the tiles back.</p>
       </section>
 
       <section aria-labelledby="h-bg">
@@ -712,6 +724,8 @@ footer a { color: var(--muted); }
       hookFailed: 'The key hook did not start on this TV: the key works as before, and LG gets it too.',
       startTile: 'At start, select', startLast: 'Last opened', startFirst: 'First', hideGear: 'Hide the settings gear',
       hideGearLede: 'The settings stay at ', hideGearEnd: ', from a phone or computer.',
+      hideTiles: 'Hide the tiles after', hideOff: 'Off', hide10: '10 s', hide30: '30 s', hide60: '1 min', hide300: '5 min',
+      hideTilesLede: 'With nothing pressed for that long, the picture stays with the clock and weather. The first key, or moving the pointer, only brings the tiles back.',
       openApps: 'Open apps button', openAppsLede: 'At the end of the row: it lists the apps open on the TV and closes them.',
       power: 'Open at power on', powerLede: 'When the TV comes on over an input or LG\'s Home.', more: 'PIN',
       tvInput: 'Among the TV\'s inputs', tvInputLede: 'Puts Lightkeeper in the TV\'s list of inputs. A TV that starts from scratch, as after a power cut, opens the input used last: Lightkeeper, if you were on it. Experimental.',
@@ -2299,6 +2313,7 @@ footer a { color: var(--muted); }
     radios('tileStyle', cfg.tileStyle, function (v) { save({ tileStyle: v }); });
     radios('labels', cfg.labels || 'all', function (v) { save({ labels: v }); });
     radios('startTile', cfg.startTile || 'last', function (v) { save({ startTile: v }); });
+    radios('hideTilesAfter', String(cfg.hideTilesAfter || 0), function (v) { save({ hideTilesAfter: +v }); });
     radios('clock', cfg.clock, function (v) { save({ clock: v }); });
     renderClockStyles();
     radios('clockSize', cfg.clockSize || 'medium', function (v) { save({ clockSize: v }); });

@@ -132,6 +132,8 @@ var DEFAULTS = {
   openApps: false,
   startTile: 'last',
   hideGear: false,
+  // Seconds with nothing pressed before the Home hides its tiles; 0 is off, as up to 1.1.5.
+  hideTilesAfter: 0,
   preset: 'godrevy',
   background: { custom: false, rev: 0 },
   mine: [],
@@ -502,6 +504,7 @@ function validate(body, keyNames) {
     else if (k === 'startTile') { if (v !== 'last' && v !== 'first') return 'startTile'; out[k] = v; }
     // The gear at the end of the row; the settings stay at the TV's address from a phone.
     else if (k === 'hideGear') { if (typeof v !== 'boolean') return 'hideGear'; out[k] = v; }
+    else if (k === 'hideTilesAfter') { if ([0, 10, 30, 60, 300].indexOf(v) === -1) return 'hideTilesAfter'; out[k] = v; }
     else if (k === 'port') { if (typeof v !== 'number' || v % 1 || v < 1024 || v > 65535) return 'port'; out[k] = v; }
     // One the app carries, or a picture uploaded.
     else if (k === 'preset') { if (PRESETS.indexOf(v) === -1 && mineIds().indexOf(v) === -1) return 'preset'; out[k] = v; }

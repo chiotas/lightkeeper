@@ -810,6 +810,106 @@ assert.deepEqual([cursori['op-clock'].value, cursori['op-weather'].value, cursor
   's.style.opacity = (i === 0 ? cfg.selectedOpacity : cfg.tilesOpacity) / 100;', 'g.style.opacity = (visibili.tiles.length ? cfg.tilesOpacity : cfg.selectedOpacity) / 100;'].forEach(function (r) {
   assert.ok(paginaImpostazioni.indexOf(r) !== -1, r);
 });
+// Icons that hide after a while with nothing pressed: off as up to 1.1.5, one of five times, in seconds.
+assert.equal(s.DEFAULTS.hideTilesAfter, 0);
+[0, 10, 30, 60, 300].forEach(function (v) { assert.deepEqual(s.validate({ hideTilesAfter: v }, keys), { hideTilesAfter: v }); });
+[5, 120, -10, 10.5, '10', '', null, true, [10]].forEach(function (v) { assert.equal(s.validate({ hideTilesAfter: v }, keys), 'hideTilesAfter', JSON.stringify(v)); });
+assert.deepEqual((/name="hideTilesAfter" value="\d+"[\s\S]*?<\/div>/.exec(paginaImpostazioni) || [''])[0].match(/value="\d+"/g), ['value="0"', 'value="10"', 'value="30"', 'value="60"', 'value="300"']);
+assert.ok(paginaImpostazioni.indexOf("radios('hideTilesAfter', String(cfg.hideTilesAfter || 0), function (v) { save({ hideTilesAfter: +v }); });") !== -1);
+// The Home, with its own code for the keys, the pointer and the timer.
+function casa(cfg) {
+  var h = { cfg: cfg, timers: [], fatti: [], classi: {}, su: {}, pannello: { hidden: true }, puntatore: false, rotella: 0, setupFallito: '',
+    APP_VERSION: '9', LG_HOME: 'lg', EXEC: 'exec', sel: 1, seconda: 0, sistema: { platformBack: function () { h.fatti.push('back'); } },
+    Date: { now: function () { return h.ora; } }, ora: 1e6 };
+  h.setTimeout = function (f, ms) { h.timers.push({ f: f, ms: ms }); return h.timers.length; };
+  h.clearTimeout = function (n) { if (n) h.timers[n - 1] = null; };
+  h.document = { hidden: false, body: { classList: { add: function (c) { h.classi[c] = true; }, remove: function (c) { delete h.classi[c]; } } },
+    addEventListener: function (t, f, primo) { (h.su[t] = h.su[t] || [])[primo ? 'unshift' : 'push'](f); } };
+  ['seleziona', 'lancia', 'scorri', 'apri', 'luna', 'tastoPannello', 'conPuntatore'].forEach(function (n) { h[n] = function (v) { h.fatti.push(n + ' ' + (v && v.keyCode || v)); }; });
+  function pezzo(da, a) { var i = homeHtml.indexOf(da); assert.ok(i !== -1, da); return homeHtml.slice(i, homeHtml.indexOf(a, i)); }
+  vm.runInNewContext(pezzo('/*\n * Icons that hide', '\n// The tile in the other row') + pezzo("document.addEventListener('cursorStateChange'", '\n// The weather icons'), h);
+  // What the Home does with an event, by name; "stop" when it goes no further.
+  h.manda = function (t, e) {
+    var via = false; e = e || {}; h.fatti = [];
+    e.preventDefault = function () {}; e.stopPropagation = function () { via = true; };
+    (h.su[t] || []).forEach(function (f) { if (!via) f(e); });
+    return h.fatti.concat(via ? 'stop' : []);
+  };
+  h.tasto = function (k, repeat) { return h.manda('keydown', { keyCode: k, repeat: !!repeat }); };
+  h.attesa = function () { return h.timers.filter(Boolean).map(function (t) { return t.ms; }); };
+  h.passa = function () { var t = h.timers.filter(Boolean); assert.equal(t.length, 1, 'one timer'); h.timers = []; t[0].f(); return !!h.classi.riposo; };
+  return h;
+}
+// Off, or with a config kept by 1.1.5: no timer, whatever happens, and every key and click as before.
+[{ version: '9', hideTilesAfter: 0 }, { version: '9' }].forEach(function (c) {
+  var h = casa(c);
+  h.sveglia();
+  assert.deepEqual([h.tasto(37), h.tasto(39), h.tasto(13), h.tasto(13, true), h.tasto(40), h.tasto(461)],
+    [['conPuntatore false', 'seleziona 0'], ['conPuntatore false', 'seleziona 2'], ['lancia 1'], ['lancia 1'], ['conPuntatore false', 'apri lg'], ['back']]);
+  assert.deepEqual(h.manda('click'), []); assert.deepEqual(h.manda('mouseover', { clientX: 5, clientY: 5 }), []);
+  assert.deepEqual([h.manda('mousemove', { clientX: 5, clientY: 5 }), h.manda('mousemove', { clientX: 5, clientY: 5 })], [['conPuntatore true'], ['conPuntatore true']]);
+  assert.deepEqual(h.manda('wheel', { deltaY: 1 }), ['scorri 1']);
+  h.manda('visibilitychange');
+  assert.deepEqual(h.timers, []); assert.deepEqual(h.classi, {});
+});
+(function () {
+  var h = casa({ version: '9', hideTilesAfter: 10 });
+  h.sveglia();
+  assert.deepEqual(h.attesa(), [10000]);
+  assert.deepEqual(h.tasto(39), ['conPuntatore false', 'seleziona 2'], 'shown: as always');
+  assert.deepEqual(h.attesa(), [10000], 'the time starts again, one timer');
+  // Hidden, every key only brings them back, held down too; the next press acts.
+  [13, 37, 38, 39, 40, 461].forEach(function (k) {
+    var arrow = k >= 37 && k <= 40 ? ['conPuntatore false'] : [];
+    assert.ok(h.passa(), 'hidden');
+    assert.deepEqual(h.tasto(k), arrow, 'only back: ' + k); assert.ok(!h.classi.riposo);
+    assert.deepEqual(h.tasto(k, true), arrow, 'held: ' + k); assert.deepEqual(h.tasto(k, true), arrow, 'held: ' + k);
+    assert.deepEqual(h.attesa(), [10000]);
+    if (k !== 38) assert.ok(h.tasto(k).length > arrow.length, 'pressed again: ' + k);
+  });
+  // An engine without e.repeat: held until the key is let go.
+  h.passa(); h.manda('keydown', { keyCode: 13 });
+  assert.deepEqual(h.manda('keydown', { keyCode: 13 }), []);
+  h.manda('keyup', { keyCode: 13 });
+  assert.deepEqual(h.manda('keydown', { keyCode: 13 }), ['lancia 1']);
+  // webOS 1's pointer notices are no keys: nothing comes back, no time starts again.
+  h.passa();
+  assert.deepEqual([h.tasto(1536), h.tasto(1537)], [['conPuntatore true'], ['conPuntatore false']]); assert.ok(h.classi.riposo); assert.deepEqual(h.timers, []);
+  // A click where the pointer already was only brings them back; the next goes to the tile.
+  assert.deepEqual(h.manda('click'), ['stop']); assert.ok(!h.classi.riposo); assert.deepEqual(h.manda('click'), []);
+  // The pointer: a movement brings them back, an event at the same place, or the first one, does not.
+  h.passa();
+  h.manda('mousemove', { clientX: 5, clientY: 5 }); assert.ok(h.classi.riposo, 'the first');
+  assert.deepEqual(h.manda('mousemove', { clientX: 5, clientY: 5 }), []); assert.ok(h.classi.riposo, 'same place');
+  h.manda('mousemove', { clientX: 6, clientY: 5 }); assert.ok(!h.classi.riposo, 'moved'); assert.deepEqual(h.attesa(), [10000]);
+  // Brought back by a key with the pointer resting on a tile: Chromium says it came over that tile, and the
+  // tile selected stays; from another place, or once it has moved, it is a movement as always.
+  h.passa(); h.tasto(13);
+  assert.deepEqual(h.manda('mouseover', { clientX: 6, clientY: 5 }), ['stop']); assert.deepEqual(h.manda('mouseover', { clientX: 7, clientY: 5 }), []);
+  h.manda('mousemove', { clientX: 7, clientY: 5 }); assert.deepEqual(h.manda('mouseover', { clientX: 6, clientY: 5 }), []);
+  // The wheel, hidden, does not slide the row.
+  h.passa(); h.ora += 1000;
+  assert.deepEqual(h.manda('wheel', { deltaY: 1 }), []); assert.ok(!h.classi.riposo);
+  h.ora += 1000; assert.deepEqual(h.manda('wheel', { deltaY: 1 }), ['scorri 1']);
+  // Back on screen; and never hidden off screen, where no time starts again.
+  h.passa(); h.manda('visibilitychange'); assert.ok(!h.classi.riposo);
+  h.document.hidden = true; assert.ok(!h.passa()); assert.deepEqual(h.timers, []);
+  h.document.hidden = false; h.manda('visibilitychange'); assert.deepEqual(h.attesa(), [10000]);
+  // Not over the open apps, nor with the line of a setup that failed: the time starts again.
+  h.pannello.hidden = false; assert.ok(!h.passa()); assert.deepEqual(h.attesa(), [10000]);
+  assert.deepEqual(h.tasto(13), ['tastoPannello 13']); h.pannello.hidden = true;
+  h.setupFallito = 'Setup failed'; assert.ok(h.passa(), 'the line shows no more: a server of this version');
+  h.sveglia(); h.cfg.version = '8'; assert.ok(!h.passa()); assert.deepEqual(h.attesa(), [10000]);
+  h.cfg.version = '9'; h.passa();
+  // Turned off while they are hidden.
+  h.cfg.hideTilesAfter = 0; h.sveglia(); assert.ok(!h.classi.riposo); assert.deepEqual(h.attesa(), []);
+})();
+// What hides, in one rule, with the selected name that the names' own rule would keep; started again by a new
+// drawing, the Home key and a setup that fails, not by the slideshow, which does not draw.
+assert.ok(homeHtml.indexOf('\nbody.riposo nav, body.riposo nav.icons a.sel i, body.riposo .freccia, body.riposo #hint { visibility: hidden; }\n') !== -1);
+assert.ok(/\n  chiediCasa\(\);\n  sveglia\(\);\n\}/.test(homeHtml), 'last in disegna()');
+assert.ok(/addEventListener\('webOSRelaunch', function \(\) \{\n  sveglia\(\);/.test(homeHtml));
+assert.ok(/\n    if \(setupFallito\) sveglia\(\);/.test(homeHtml));
 // The tiles' icons from the server, kept by the Home as data: shown at once the next time, before
 // the server answers, and changed when the server's differs; not kept for the open apps' panel.
 // The server answers when told to (rispondi), with the icon given or none, as when it is not up.
