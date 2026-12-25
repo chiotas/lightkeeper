@@ -11,5 +11,6 @@
 {"id":"com.webos.app.hdmi3","title":"HDMI 3","icon":"@F@/icons/hdmi.png","folderPath":"@F@","visible":false},
 {"id":"com.webos.app.livetv","title":"Live TV","icon":"@F@/icons/hdmi.png","folderPath":"@F@","visible":true},
 {"id":"com.webos.app.membership","title":"LG Account","visible":false},
+{"id":"com.palm.app.settings","title":"Settings","icon":"@F@/icons/hdmi.png","folderPath":"@F@","visible":false},
 {"id":"io.github.chiotas.lightkeeper","title":"Lightkeeper","icon":"@F@/icons/hdmi.png","folderPath":"@F@","visible":true}
 ]}

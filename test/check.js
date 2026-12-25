@@ -183,6 +183,23 @@ assert.deepEqual(s.appsGone(tilesNow, tvApps), ['com.spotify.app']);
 assert.deepEqual(s.appsGone(tilesNow, [{ id: 'netflix' }]), ['com.spotify.app', 'cdp-30']);
 assert.deepEqual(s.appsGone(tilesNow, null), []);
 assert.deepEqual(s.appsGone(null, tvApps), []);
+// The TV's own Settings (#28): offered for a tile even when the TV lists it hidden, the first of its two ids only,
+// under a name that is not Lightkeeper's own Settings; as the TV lists it where it is visible already.
+var palmSet = { id: 'com.palm.app.settings', title: 'Settings', visible: false }, webosSet = { id: 'com.webos.app.settings', title: 'Settings', visible: false };
+var offered = { id: 'com.palm.app.settings', title: 'LG Settings' }, choicesNow = s.appChoices(tvApps);
+function settingsIn(apps) { return s.tileChoices(tvApps.concat(apps)).filter(function (a) { return /settings$/.test(a.id); }); }
+assert.deepEqual(s.tileChoices(tvApps), choicesNow, 'a TV that lists none: as up to 1.1.5');
+assert.deepEqual(s.tileChoices(null), []);
+assert.deepEqual(s.tileChoices(tvApps.concat(palmSet)).map(function (a) { return a.title; }), ['Home', 'LG Settings', 'Netflix', 'Plex', 'YouTube'], 'by title, as the others');
+assert.deepEqual(settingsIn([webosSet, palmSet]), [offered]);
+assert.deepEqual(settingsIn(webosSet), [{ id: 'com.webos.app.settings', title: 'LG Settings' }]);
+assert.deepEqual(settingsIn({ id: 'com.palm.app.settings', title: 'Settings' }), [{ id: 'com.palm.app.settings', title: 'Settings' }], 'visible already: once');
+assert.deepEqual(settingsIn([palmSet, { id: 'com.webos.app.settings', title: 'Settings' }]), [{ id: 'com.webos.app.settings', title: 'Settings' }], 'the other one visible: that alone');
+// Hidden, it is no tile of the first start's and never closed from the Home; its tile stays while the TV lists it.
+assert.deepEqual(s.appChoices(tvApps.concat(palmSet)), choicesNow);
+assert.deepEqual(s.openApps({ running: [{ id: 'com.palm.app.settings' }] }, tvApps.concat(palmSet)), []);
+assert.deepEqual(s.appsGone([offered], tvApps.concat(palmSet)), []);
+assert.deepEqual(s.appsGone([offered], tvApps), ['com.palm.app.settings']);
 // Asked by the Home only: from the TV itself, by its file:// page or one on the TV's own servers.
 function fromHome(addr, origin) { return s.fromHome({ socket: { remoteAddress: addr }, headers: origin === undefined ? {} : { origin: origin } }); }
 assert.ok(fromHome('127.0.0.1', 'null') && fromHome('::ffff:127.0.0.1', 'null') && fromHome('::1', 'file://'));
@@ -1083,7 +1100,10 @@ function httpChecks() {
     function (next) { req('GET', '/api/tv', {}, function (st, j) {
       assert.equal(st, 200);
       assert.deepEqual(j.inputs.map(function (i) { return i.title; }), ['HDMI 1', 'HDMI 2', 'Game console', 'Live TV']);
-      assert.ok(j.apps.every(function (a) { return a.id !== 'io.github.chiotas.lightkeeper' && !/hdmi/.test(a.id); })); next(); }); },
+      assert.ok(j.apps.every(function (a) { return a.id !== 'io.github.chiotas.lightkeeper' && !/hdmi/.test(a.id); }));
+      assert.deepEqual(j.apps.filter(function (a) { return /settings/.test(a.id); }), [{ id: 'com.palm.app.settings', title: 'LG Settings' }]); next(); }); },
+    // Its tile, with the hidden app's own icon from the TV.
+    function (next) { req('GET', '/icon?id=com.palm.app.settings', {}, function (st, j, h) { assert.equal(st, 200); assert.equal(h['content-type'], 'image/png'); next(); }); },
     function (next) { req('GET', '/icon?id=netflix', {}, function (st, j, h) { assert.equal(st, 200); assert.equal(h['content-type'], 'image/png'); next(); }); },
     function (next) { req('GET', '/icon?id=..%2F..%2Fetc', {}, function (st) { assert.equal(st, 400); next(); }); },
     function (next) { req('GET', '/backgrounds/index.json', {}, function (st, j) { assert.equal(st, 200); assert.equal(j[0].id, 'godrevy'); next(); }); },

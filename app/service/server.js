@@ -628,6 +628,17 @@ function appChoices(apps) {
     .sort(function (x, y) { return x.title.toLowerCase() < y.title.toLowerCase() ? -1 : 1; });
 }
 
+// Those, and the TV's own Settings (#28), which LG's list is thought to mark hidden: the first of its two ids the
+// TV lists, unless one is there already. Only to add a tile: not for the open apps or the first start's tiles.
+var TV_SETTINGS = ['com.palm.app.settings', 'com.webos.app.settings'];
+function tileChoices(apps) {
+  var choices = appChoices(apps);
+  if (choices.some(function (c) { return TV_SETTINGS.indexOf(c.id) !== -1; })) return choices;
+  var id = TV_SETTINGS.filter(function (i) { return (apps || []).some(function (a) { return a && a.id === i; }); })[0];
+  // Not the TV's title, likely just "Settings", as Lightkeeper's gear.
+  return id ? appChoices(apps.concat({ id: id, title: 'LG Settings' })) : choices;
+}
+
 // The HDMI inputs by the names given them on the TV, then Live TV.
 function inputChoices(apps, cb) {
   luna('com.webos.service.eim/getAllInputStatus', {}, function (r) {
@@ -1890,7 +1901,7 @@ function handle(req, res) {
     return listApps(function (apps) {
       inputChoices(apps, function (inputs) {
         send(res, 200, {
-          ok: true, apps: appChoices(apps), inputs: inputs, keyStatus: keyWord(),
+          ok: true, apps: tileChoices(apps), inputs: inputs, keyStatus: keyWord(),
           keys: keysOnTv().map(function (k) { return { key: k.key, title: k.title }; }),
           glasshouse: fs.existsSync(path.join(TVWEB, 'tvweb.js'))
         });
@@ -2167,7 +2178,7 @@ function start() {
 }
 
 module.exports = { DEVICES: DEVICES, DEFAULTS: DEFAULTS, CATALOG: CATALOG, webUrl: webUrl, newer: newer, readManifest: readManifest, verifyIpk: verifyIpk, validate: validate, jpegSize: jpegSize, pngSize: pngSize, isLocal: isLocal, hostOk: hostOk,
-  applyKey: applyKey, iconFile: iconFile, appsGone: appsGone, pickBackground: pickBackground, bgDue: bgDue, appChoices: appChoices, openApps: openApps, fromHome: fromHome, keysOnTv: keysOnTv,
+  applyKey: applyKey, iconFile: iconFile, appsGone: appsGone, pickBackground: pickBackground, bgDue: bgDue, appChoices: appChoices, tileChoices: tileChoices, openApps: openApps, fromHome: fromHome, keysOnTv: keysOnTv,
   pinHash: pinHash, same: same, recheckEvery: recheckEvery, recheckDue: recheckDue,
   homeDevices: homeDevices, keyPresses: keyPresses, eventSize: eventSize, remoteWanted: remoteWanted };
 

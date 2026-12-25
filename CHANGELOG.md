@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **A tile for the TV's own settings** ([#28](https://github.com/chiotas/lightkeeper/issues/28)). *Add a tile*, in the settings, offers *LG Settings* where the TV lists its Settings app, `com.palm.app.settings` or else `com.webos.app.settings`, the two ids [Hearth](https://github.com/rudra-avatar/Hearth) uses. It was missing, we suppose, because the TV marks that app as hidden, and Lightkeeper offers only the apps that are not. It is named *LG Settings* to tell it from Lightkeeper's own settings, the gear; the tile can be renamed like any other, and shows the TV's icon. Nothing changes until you add it: it is not among the tiles of a first start, nor among the open apps. Tried in the checks, against a stand-in TV that lists it hidden; not tried on a TV.
+
 ## 1.1.5 (23 December 2026)
 
 - **On webOS 2 and 3, a background from the first moment** ([#24](https://github.com/chiotas/lightkeeper/issues/24)). With 1.1.4 an LG 55UH750V with webOS 3.4 still showed black for a second when the Home came back: with a random background the Home waits up to 0.8 seconds for the server to say which picture it is, and the small copy came 0.3 seconds after. On webOS 2 and 3 the small copy of the last picture now goes on at once. With a random background, as the TV comes on, that may be the picture of the time before, for a moment. From webOS 4 on nothing changes. Tried in the checks and in a computer's browser; not tried on webOS 3.
