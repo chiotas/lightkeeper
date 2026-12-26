@@ -584,6 +584,10 @@ footer a { color: var(--muted); }
           <input type="checkbox" class="switch" id="power" role="switch">
         </div>
         <div class="row">
+          <label for="keep"><span data-t="keep">Keep Lightkeeper in memory</span><span class="sub" data-t="keepLede">Asks the TV not to close Lightkeeper when another app opens, so that Home may show sooner. It uses memory that other apps may need on older TVs, and may not be enough for the TV to keep it. Where GlassHouse has the Home key, that key cannot ask. Experimental.</span></label>
+          <input type="checkbox" class="switch" id="keep" role="switch">
+        </div>
+        <div class="row">
           <label for="tv-input"><span data-t="tvInput">Among the TV's inputs</span><span class="sub" data-t="tvInputLede">Puts Lightkeeper in the TV's list of inputs. A TV that starts from scratch, as after a power cut, opens the input used last: Lightkeeper, if you were on it. Experimental.</span></label>
           <input type="checkbox" class="switch" id="tv-input" role="switch">
         </div>
@@ -728,6 +732,7 @@ footer a { color: var(--muted); }
       hideTilesLede: 'With nothing pressed for that long, the picture stays with the clock and weather. The first key, or moving the pointer, only brings the tiles back.',
       openApps: 'Open apps button', openAppsLede: 'At the end of the row: it lists the apps open on the TV and closes them.',
       power: 'Open at power on', powerLede: 'When the TV comes on over an input or LG\'s Home.', more: 'PIN',
+      keep: 'Keep Lightkeeper in memory', keepLede: 'Asks the TV not to close Lightkeeper when another app opens, so that Home may show sooner. It uses memory that other apps may need on older TVs, and may not be enough for the TV to keep it. Where GlassHouse has the Home key, that key cannot ask. Experimental.',
       tvInput: 'Among the TV\'s inputs', tvInputLede: 'Puts Lightkeeper in the TV\'s list of inputs. A TV that starts from scratch, as after a power cut, opens the input used last: Lightkeeper, if you were on it. Experimental.',
       inputActive: 'In the TV\'s list of inputs.', inputRefused: 'This TV did not take Lightkeeper as an input. Nothing was changed on it.',
       saver: 'Screen saver', saverPause: 'Pause for an hour', saverResume: 'Resume now', saverOn: 'On, as LG set it.',
@@ -1905,6 +1910,7 @@ footer a { color: var(--muted); }
   }
   $('key').onchange = function () { save({ key: this.value }); };
   $('power').onchange = function () { save({ openAtPowerOn: this.checked }); };
+  $('keep').onchange = function () { save({ keepInMemory: this.checked }); };
   // Shown where the remote is read for the key (webOS 2 and 3), or while on; the hook's word asked again while it starts.
   function homeOnlyNote() {
     $('home-only-row').hidden = !(cfg.homeOnlyHere || cfg.homeOnly);
@@ -2326,6 +2332,7 @@ footer a { color: var(--muted); }
     $('veil').value = cfg.veil;
     renderOpacity();
     $('power').checked = cfg.openAtPowerOn;
+    $('keep').checked = !!cfg.keepInMemory;
     $('tv-input').checked = !!cfg.tvInput;
     inputNote(cfg.inputStatus);
     followHook();

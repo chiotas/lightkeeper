@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Keep Lightkeeper in memory** ([#29](https://github.com/chiotas/lightkeeper/issues/29)), as asked for an LG 55UH750V with webOS 3.4.3, so that Home may show sooner. The new switch, in the settings under *Remote and power*, is experimental and off until you turn it on. On, Lightkeeper launches itself with webOS's `keepAlive`, which asks the TV not to close it when another app opens: from the remote on webOS 2 and 3, from the key hook of *Home opens only Lightkeeper*, whose entries in `keybinds.json` change at once, and at power on and after Back from the last app. Off, every launch and every entry is the same as in 1.1.6.
+  - It may not be enough: [Hearth](https://github.com/rudra-avatar/Hearth)'s sources say that in a test of theirs the TV closed Hearth all the same. They also say that a launch with `keepAlive`, with the page already in memory, made the TV load it again at every Home press. Lightkeeper does not touch the TV's memory manager.
+  - It uses memory that other apps may need on older TVs. If they get slower, turn it off.
+  - Where GlassHouse hands over the Home key, on webOS 4 and later, that key launches Lightkeeper without `keepAlive`: GlassHouse 0.118.0 keeps only the app's id.
+  - A C1 with webOS 6.5.3 keeps Lightkeeper in memory without it. That a TV with webOS 3.4 starts it again each time is worked out from the code and from what was reported in [#24](https://github.com/chiotas/lightkeeper/issues/24), not measured.
+  - Tried in the checks, against a stand-in TV; not tried on a TV yet, webOS 3 included.
+
 ## 1.1.6 (26 December 2026)
 
 - **A tile for the TV's own settings** ([#28](https://github.com/chiotas/lightkeeper/issues/28)). *Add a tile*, in the settings, offers *LG Settings* where the TV lists its Settings app, `com.palm.app.settings` or else `com.webos.app.settings`, the two ids [Hearth](https://github.com/rudra-avatar/Hearth) uses. It was missing because the TV marks that app as hidden, as a C1 with webOS 6.5.3 does, and Lightkeeper offers only the apps that are not. It is named *LG Settings* to tell it from Lightkeeper's own settings, the gear; the tile can be renamed like any other, and shows the TV's icon. Nothing changes until you add it: it is not among the tiles of a first start, nor among the open apps. Tried in the checks and on a C1 with webOS 6.5.3: offered in the settings, with the TV's icon in white among the logos, it opens the TV's menu over the Home. Not tried on other webOS versions.

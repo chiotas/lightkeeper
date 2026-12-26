@@ -9,7 +9,7 @@
 # /tmp/lightkeeper.gen, which every loop checks, and the old loops' luna-send stopped below. Log: /tmp/lightkeeper.log.
 APP=io.github.chiotas.lightkeeper
 HOOK=/var/lib/webosbrew/init.d/60-lightkeeper
-CONFIG=/var/lib/lightkeeper/config.json
+CONFIG=${LIGHTKEEPER_DATA:-/var/lib/lightkeeper}/config.json
 # The last full-screen app, kept across a cold start: what was in front when the TV went off.
 FRONT=/var/lib/lightkeeper/front
 
@@ -29,6 +29,15 @@ scelta() {
 }
 # For the tests: lightkeeper-init --decide <in front> <in front at power off>
 [ "$1" = --decide ] && { scelta "$2" "$3"; exit 0; }
+
+# The config is written pretty-printed by the server, one setting per line.
+set_to() { grep -q "\"$1\": $2" "$CONFIG" 2>/dev/null; }
+# What an app is launched with: Lightkeeper, with "Keep Lightkeeper in memory" on, asks for keepAlive too (#29).
+lancio() {
+  if [ "$1" = "$APP" ] && set_to keepInMemory true; then echo "{\"id\":\"$1\",\"keepAlive\":true}"; else echo "{\"id\":\"$1\"}"; fi
+}
+# For lightkeeper.sh and the tests: lightkeeper-init --launch <appId>
+[ "$1" = --launch ] && { lancio "$2"; exit 0; }
 
 # The TV taken as off (1) when this script starts within five minutes of the TV
 # starting: a cold start, whose first "Active" opens Lightkeeper. Later (0), it is
@@ -172,13 +181,11 @@ SESSIONE=/tmp/lightkeeper.session
 
 diario() { echo "$(date '+%F %T') $*" >> "$LOG"; }
 vivo() { [ -e "$HOOK" ] && [ "$(cat /tmp/lightkeeper.gen 2>/dev/null)" = "$GEN" ]; }
-# The config is written pretty-printed by the server, one setting per line.
-set_to() { grep -q "\"$1\": $2" "$CONFIG" 2>/dev/null; }
 davanti() {
   $LS -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null |
     sed -n 's/.*"appId" *: *"\([^"]*\)".*/\1/p'
 }
-lancia() { $LS -n 1 -w 5000 luna://com.webos.applicationManager/launch "{\"id\":\"$1\"}" >/dev/null 2>&1; }
+lancia() { $LS -n 1 -w 5000 luna://com.webos.applicationManager/launch "$(lancio "$1")" >/dev/null 2>&1; }
 
 # The loops of an earlier start stay blocked on their luna-send for good, events or not:
 # those luna-send are stopped, and the loops, no longer the current generation, end.

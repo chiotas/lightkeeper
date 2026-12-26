@@ -155,6 +155,8 @@ var DEFAULTS = {
   // On webOS 2 and 3, the Home key taken from LG by Input Hook's key hook, as Hearth does; off as up to 1.1.2.
   homeOnly: false,
   openAtPowerOn: true,
+  // Lightkeeper launched with keepAlive, so that the TV may keep it in memory (#29); off as up to 1.1.6.
+  keepInMemory: false,
   // Lightkeeper among the TV's inputs, off as up to 1.0.11: then eim is never asked.
   tvInput: false,
   port: DEFAULT_PORT,
@@ -230,7 +232,7 @@ function loadConfig() {
   return c;
 }
 
-// Pretty-printed: the boot hook reads "openAtPowerOn": true and "key": "home" with grep.
+// Pretty-printed: the boot hook reads "openAtPowerOn": true, "keepInMemory": true and "key": "home" with grep.
 function saveConfig() {
   if (!fs.existsSync(DATA)) fs.mkdirSync(DATA, 448);
   writeAtomic(CONFIG, JSON.stringify(config, null, 2) + '\n');
@@ -496,6 +498,7 @@ function validate(body, keyNames) {
     else if (k === 'clockOpacity' || k === 'weatherOpacity') { if (!num(v, 0, 100)) return k; out[k] = Math.round(v); }
     else if (k === 'tilesOpacity' || k === 'selectedOpacity') { if (!num(v, 10, 100)) return k; out[k] = Math.round(v); }
     else if (k === 'openAtPowerOn') { if (typeof v !== 'boolean') return 'openAtPowerOn'; out[k] = v; }
+    else if (k === 'keepInMemory') { if (typeof v !== 'boolean') return 'keepInMemory'; out[k] = v; }
     else if (k === 'tvInput') { if (typeof v !== 'boolean') return 'tvInput'; out[k] = v; }
     else if (k === 'homeOnly') { if (typeof v !== 'boolean') return 'homeOnly'; out[k] = v; }
     // The Home's open apps button; off, as before 1.0.7, and then the TV is not even asked.
@@ -882,6 +885,9 @@ function remoteDevices() {
 
 function where(d) { return d.event + (d.name ? ' (' + d.name + ')' : ''); }
 
+// How Lightkeeper launches itself, here and in the key hook's entries; the boot hook has its own (lancio).
+function ownLaunch() { return (config || loadConfig()).keepInMemory ? { id: APP_ID, keepAlive: true } : { id: APP_ID }; }
+
 // With Lightkeeper already in front, a launch is a relaunch, as GlassHouse's on webOS 4 and later.
 function homePressed(d, code) {
   var now = Date.now(), what = 'remote: Home ' + code + ' on ' + where(d);
@@ -889,7 +895,7 @@ function homePressed(d, code) {
   lastHome = now;
   if (remoteMode !== 'open') return log(what + ': nothing opened (test)');
   log(what + ': opening Lightkeeper');
-  luna('com.webos.applicationManager/launch', { id: APP_ID });
+  luna('com.webos.applicationManager/launch', ownLaunch());
 }
 
 function readRemote(d) {
@@ -982,7 +988,7 @@ function isOurs(b) { return !!b && b.action === 'exec' && String(b.command).inde
 // Full paths: the hook runs it from LG's process, whose PATH is not known.
 function hookCommand() {
   return "if [ -f '" + APP_DIR + "/appinfo.json' ]; then " + LUNA_SEND + " -n 1 luna://com.webos.applicationManager/launch " +
-    "'{\"id\":\"" + APP_ID + "\"}'; else /bin/sh '" + LG_HOME_SCRIPT + "'; fi";
+    "'" + JSON.stringify(ownLaunch()) + "'; else /bin/sh '" + LG_HOME_SCRIPT + "'; fi";
 }
 
 /*
@@ -1934,7 +1940,7 @@ function handle(req, res) {
           else if (has(change, 'preset') && config.background.custom) config.background = { custom: false, rev: (config.background.rev || 0) + 1 };
           try { saveConfig(); } catch (e) { return send(res, 500, { ok: false, error: e.message }); }
           syncOwn();
-          if (has(change, 'homeOnly')) remoteTick();
+          if (has(change, 'homeOnly') || has(change, 'keepInMemory')) remoteTick();
           if (!has(change, 'key')) return send(res, 200, { ok: true, config: publicConfig(), keyStatus: keyWord() });
           applyKey(config.key, function (state2) {
             setKeyStatus(state2, true);

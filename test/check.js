@@ -56,6 +56,8 @@ assert.deepEqual(s.validate({ clock: '12', veil: 42.4, openAtPowerOn: false }, k
 assert.equal(s.DEFAULTS.openApps, false); // the Home looks as before until it is turned on
 assert.equal(s.DEFAULTS.homeOnly, false); // LG keeps the Home key on webOS 2 and 3 until turned on
 assert.deepEqual(s.validate({ homeOnly: true }, []), { homeOnly: true }); assert.equal(s.validate({ homeOnly: 1 }, []), 'homeOnly');
+assert.equal(s.DEFAULTS.keepInMemory, false); // launched as up to 1.1.6 until turned on (#29)
+assert.deepEqual(s.validate({ keepInMemory: true }, []), { keepInMemory: true }); assert.equal(s.validate({ keepInMemory: 'true' }, []), 'keepInMemory');
 // The tile selected at start, the last opened as up to 1.0.8, or the first; the gear shown unless hidden.
 assert.equal(s.DEFAULTS.startTile, 'last'); assert.equal(s.DEFAULTS.hideGear, false);
 // The clock and weather on the left, as always, or on the right.
@@ -376,6 +378,9 @@ var HOOK_SCRIPT = path.join(__dirname, '..', 'app', 'service', 'lightkeeper-init
 [['40.12', '1'], ['299.99', '1'], ['300.00', '0'], ['26460.33', '0'], ['', '0']].forEach(function (c) {
   assert.equal(require('child_process').execFileSync('sh', [HOOK_SCRIPT, '--off-at-start', c[0]]).toString().trim(), c[1], c[0]);
 });
+
+// What the boot hook opens is launched as --launch prints it, which the server's checks read below.
+assert.ok(fs.readFileSync(HOOK_SCRIPT, 'utf8').indexOf('applicationManager/launch "$(lancio "$1")" >/dev/null') !== -1);
 
 // An app's icon: the largest the TV lists, 192 px extraLargeIcon before the 130 px largeIcon.
 var appDir = path.join(tmp, 'app-icons');
@@ -815,6 +820,9 @@ assert.equal(s.DEFAULTS.hideTilesAfter, 0);
 [0, 10, 30, 60, 300].forEach(function (v) { assert.deepEqual(s.validate({ hideTilesAfter: v }, keys), { hideTilesAfter: v }); });
 [5, 120, -10, 10.5, '10', '', null, true, [10]].forEach(function (v) { assert.equal(s.validate({ hideTilesAfter: v }, keys), 'hideTilesAfter', JSON.stringify(v)); });
 assert.deepEqual((/name="hideTilesAfter" value="\d+"[\s\S]*?<\/div>/.exec(paginaImpostazioni) || [''])[0].match(/value="\d+"/g), ['value="0"', 'value="10"', 'value="30"', 'value="60"', 'value="300"']);
+assert.ok(/<input type="checkbox" class="switch" id="keep"/.test(paginaImpostazioni));
+assert.ok(paginaImpostazioni.indexOf("$('keep').checked = !!cfg.keepInMemory;") !== -1);
+assert.ok(paginaImpostazioni.indexOf("$('keep').onchange = function () { save({ keepInMemory: this.checked }); };") !== -1);
 assert.ok(paginaImpostazioni.indexOf("radios('hideTilesAfter', String(cfg.hideTilesAfter || 0), function (v) { save({ hideTilesAfter: +v }); });") !== -1);
 // The Home, with its own code for the keys, the pointer and the timer.
 function casa(cfg) {
@@ -2397,6 +2405,9 @@ function remoteChecks(done) {
   var launches = function () {
     return (fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '').split('\n').filter(function (l) { return /applicationManager\/launch .*io\.github\.chiotas\.lightkeeper/.test(l); }).length;
   };
+  // The last launch as the TV got it, and the boot hook's own for an app, with this server's config.
+  var lastLaunch = function () { return fs.readFileSync(calls, 'utf8').split('\n').filter(function (l) { return /applicationManager\/launch /.test(l); }).pop(); };
+  var hookLaunch = function (id) { return cp.execFileSync('sh', [HOOK_SCRIPT, '--launch', id], { env: renv }).toString(); };
   // Waits for the log to match, up to 3 s.
   var until = function (re, cb, n) {
     if (re.test(logged)) return cb();
@@ -2418,7 +2429,9 @@ function remoteChecks(done) {
       opened = launches();
       write(Buffer.concat([press(773, 1), press(773, 2), press(773, 2), press(773, 0)]), function () {
         until(/remote: Home 773 on event1 \(LGE RCU\): opening Lightkeeper\n/, function () {
-          setTimeout(function () { assert.equal(launches(), opened + 1, 'opened once'); next(); }, 300);
+          setTimeout(function () { assert.equal(launches(), opened + 1, 'opened once');
+            assert.equal(lastLaunch(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper"}'); // as 1.1.6
+            assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper"}\n'); next(); }, 300);
         });
       });
     },
@@ -2431,12 +2444,20 @@ function remoteChecks(done) {
         assert.ok(/remote: Home 773 on event1 \(LGE RCU\): nothing opened \(test\)\n/.test(logged)); assert.equal(launches(), opened + 1); next(); });
     }); }, PRESS_GAP_MS); },
     function (next) { fs.unlinkSync(keytest); logged = ''; until(/remote: reading event1 \(LGE RCU\), events of \d+ bytes\n/, next); },
+    // Kept in memory (#29): asked for Lightkeeper only, by the server and by the boot hook, which reads the config with grep.
+    function (next) { req('POST', '/api/config', { port: 18690, headers: { 'Content-Type': 'application/json' }, body: '{"keepInMemory":true}' }, function (st, j) {
+      assert.equal(st, 200); assert.equal(j.config.keepInMemory, true);
+      assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper","keepAlive":true}\n');
+      assert.equal(hookLaunch('netflix'), '{"id":"netflix"}\n'); next(); }); },
     // Gone from the list, its cat stops; back, it is read again.
     function (next) { fs.writeFileSync(devices, ''); until(/remote: no remote with a Home key in /, function () {
       setTimeout(function () { assert.equal(cats(), ''); next(); }, 200); }); },
     function (next) { logged = ''; fs.writeFileSync(devices, inputDevices(bits)); until(/remote: reading event1/, function () {
       setTimeout(function () { write(press(773, 1), function () { until(/opening Lightkeeper/, function () {
-        setTimeout(function () { assert.equal(launches(), opened + 2); next(); }, 300); }); }); }, PRESS_GAP_MS); }); },
+        setTimeout(function () { assert.equal(launches(), opened + 2);
+          assert.equal(lastLaunch(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper","keepAlive":true}'); next(); }, 300); }); }); }, PRESS_GAP_MS); }); },
+    function (next) { req('POST', '/api/config', { port: 18690, headers: { 'Content-Type': 'application/json' }, body: '{"keepInMemory":false}' }, function (st) {
+      assert.equal(st, 200); assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper"}\n'); next(); }); },
     // The key on None: nothing read; Home again: read again.
     function (next) { req('POST', '/api/config', { port: 18690, headers: { 'Content-Type': 'application/json' }, body: '{"key":"none"}' }, function (st, j) {
       assert.equal(st, 200); assert.equal(j.keyStatus, 'off'); until(/remote: off\n/, next); }); },
@@ -2514,6 +2535,13 @@ function hookChecks(done) {
   function cats() { try { return cp.execFileSync('pgrep', ['-f', path.join(input, 'event1')]).toString().trim(); } catch (e) { return ''; } }
   function ours(b) { return HOOK_CODES.every(function (c) { return b[c] && b[c].action === 'exec' && b[c].command.indexOf('io.github.chiotas.lightkeeper') !== -1; }); }
   var HOOK_CODES = ['773', '774', '125'];
+  // The others and Lightkeeper's entries, as 1.1.6 writes them or with keepAlive (keepInMemory, #29).
+  function withOurs(keep) {
+    var b = JSON.parse(JSON.stringify(others));
+    HOOK_CODES.forEach(function (c) { b[c] = { action: 'exec', command: "if [ -f '" + path.join(__dirname, '..', 'app') + "/appinfo.json' ]; then " + henv.LIGHTKEEPER_LUNA_SEND +
+      " -n 1 luna://com.webos.applicationManager/launch '{\"id\":\"io.github.chiotas.lightkeeper\"" + (keep ? ',"keepAlive":true' : '') + "}'; else /bin/sh '" + data + "/lghome.sh'; fi" }; });
+    return b;
+  }
   var steps = [
     start,
     // Off, as after an update from 1.1.2: the remote read as before, no hook, no keybinds.json, not even its folder.
@@ -2523,6 +2551,9 @@ function hookChecks(done) {
       assert.ok(!fs.existsSync(path.join(data, 'lghome.sh'))); assert.ok(!/home key/.test(logged), logged); next();
     }); }, 300); }); },
     function (next) { req('POST', '/api/config', { port: PORT, headers: { 'Content-Type': 'application/json' }, body: '{"homeOnly":"yes"}' }, function (st) { assert.equal(st, 400); next(); }); },
+    // Kept in memory, with the key left to LG: nothing of the hook's either.
+    function (next) { post({ keepInMemory: true }, function () { setTimeout(function () {
+      assert.ok(!fs.existsSync(path.dirname(keybinds)), 'no keybinds folder'); assert.deepEqual(injected(), []); post({ keepInMemory: false }, function () { next(); }); }, 300); }); },
     // On, with other entries in the file: the hook is put in once; while it has not said it started, the cat goes on.
     function (next) {
       fs.mkdirSync(path.dirname(keybinds)); fs.writeFileSync(keybinds, JSON.stringify(others, null, 2), { mode: 420 });
@@ -2542,6 +2573,22 @@ function hookChecks(done) {
       assert.ok(fs.existsSync(path.join(htmp, 'inputhook'))); assert.equal(fs.readFileSync(path.join(htmp, 'lightkeeper.hook'), 'utf8'), 'lginput2 4242\n');
       assert.equal(injected().length, 1, 'not twice'); next();
     }); }, 400); }); },
+    // Kept in memory, on and off: its entries change at once, with no second hook, and go back to 1.1.6's to the byte.
+    // The key given back to LG while it is on: none of them left.
+    function (next) {
+      var text = fs.readFileSync(keybinds, 'utf8');
+      assert.equal(text, JSON.stringify(withOurs(false)));
+      post({ keepInMemory: true }, function () {
+        assert.equal(fs.readFileSync(keybinds, 'utf8'), JSON.stringify(withOurs(true)));
+        post({ homeOnly: false }, function () {
+          assert.deepEqual(binds(), others);
+          post({ homeOnly: true }, function () {
+            assert.deepEqual(binds(), withOurs(true));
+            post({ keepInMemory: false }, function () { assert.equal(fs.readFileSync(keybinds, 'utf8'), text); assert.equal(injected().length, 1); next(); });
+          });
+        });
+      });
+    },
     // Off: only its entries go, the cat reads again; on again, the same process is not given the hook twice.
     function (next) { post({ homeOnly: false }, function (j) {
       assert.deepEqual(binds(), others); assert.equal(j.config.hookStatus, 'off');
@@ -2574,7 +2621,8 @@ function hookChecks(done) {
     function (next) { fs.writeFileSync(path.join(htmp, 'inputhook'), ''); fs.writeFileSync(hookLog, 'InputHook initialized\n'); start(next); },
     function (next) { until(/home key: other/, function () { setTimeout(function () { get(function (j) {
       assert.equal(j.keyStatus, 'hooked'); assert.deepEqual(injected(), []); assert.ok(ours(binds())); next(); }); }, 300); }); },
-    // --uninstall: its entries out, the others kept, then its data.
+    // --uninstall: its entries out, those with keepAlive too, the others kept, then its data.
+    function (next) { post({ keepInMemory: true }, function () { assert.deepEqual(binds(), withOurs(true)); next(); }); },
     function (next) { stop(function () {
       cp.execFileSync(process.execPath, [server, '--uninstall'], { env: henv });
       assert.deepEqual(binds(), others); assert.ok(!fs.existsSync(data)); next();
