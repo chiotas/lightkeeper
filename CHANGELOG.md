@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.6 (26 December 2026)
 
 - **A tile for the TV's own settings** ([#28](https://github.com/chiotas/lightkeeper/issues/28)). *Add a tile*, in the settings, offers *LG Settings* where the TV lists its Settings app, `com.palm.app.settings` or else `com.webos.app.settings`, the two ids [Hearth](https://github.com/rudra-avatar/Hearth) uses. It was missing, we suppose, because the TV marks that app as hidden, and Lightkeeper offers only the apps that are not. It is named *LG Settings* to tell it from Lightkeeper's own settings, the gear; the tile can be renamed like any other, and shows the TV's icon. Nothing changes until you add it: it is not among the tiles of a first start, nor among the open apps. Tried in the checks, against a stand-in TV that lists it hidden; not tried on a TV.
 
