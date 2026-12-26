@@ -7,7 +7,7 @@
   - It uses memory that other apps may need on older TVs. If they get slower, turn it off.
   - Where GlassHouse hands over the Home key, on webOS 4 and later, that key launches Lightkeeper without `keepAlive`: GlassHouse 0.118.0 keeps only the app's id.
   - A C1 with webOS 6.5.3 keeps Lightkeeper in memory without it. That a TV with webOS 3.4 starts it again each time is worked out from the code and from what was reported in [#24](https://github.com/chiotas/lightkeeper/issues/24), not measured.
-  - Tried in the checks, against a stand-in TV; not tried on a TV yet, webOS 3 included.
+  - Tried in the checks and on a C1 with webOS 6.5.3: started with `keepAlive`, the Home stayed in memory with YouTube and Netflix opened over it, and came back after Netflix closed without loading again. That C1 does the same with the switch off, so whether it helps on webOS 3 is not known: not tried there.
 
 ## 1.1.6 (26 December 2026)
 
