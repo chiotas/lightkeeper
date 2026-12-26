@@ -2448,14 +2448,22 @@ function remoteChecks(done) {
     function (next) { req('POST', '/api/config', { port: 18690, headers: { 'Content-Type': 'application/json' }, body: '{"keepInMemory":true}' }, function (st, j) {
       assert.equal(st, 200); assert.equal(j.config.keepInMemory, true);
       assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper","keepAlive":true}\n');
-      assert.equal(hookLaunch('netflix'), '{"id":"netflix"}\n'); next(); }); },
+      assert.equal(hookLaunch('netflix'), '{"id":"netflix"}\n');
+      // In memory already: a plain launch, as Hearth's.
+      fs.writeFileSync(RUNNING, 'netflix\nio.github.chiotas.lightkeeper\n');
+      assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper"}\n');
+      next(); }); },
     // Gone from the list, its cat stops; back, it is read again.
     function (next) { fs.writeFileSync(devices, ''); until(/remote: no remote with a Home key in /, function () {
       setTimeout(function () { assert.equal(cats(), ''); next(); }, 200); }); },
     function (next) { logged = ''; fs.writeFileSync(devices, inputDevices(bits)); until(/remote: reading event1/, function () {
       setTimeout(function () { write(press(773, 1), function () { until(/opening Lightkeeper/, function () {
         setTimeout(function () { assert.equal(launches(), opened + 2);
-          assert.equal(lastLaunch(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper","keepAlive":true}'); next(); }, 300); }); }); }, PRESS_GAP_MS); }); },
+          assert.equal(lastLaunch(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper"}'); // in memory
+          fs.unlinkSync(RUNNING); next(); }, 300); }); }); }, PRESS_GAP_MS); }); },
+    function (next) { logged = ''; setTimeout(function () { write(press(773, 1), function () { until(/opening Lightkeeper/, function () {
+      setTimeout(function () { assert.equal(launches(), opened + 3);
+        assert.equal(lastLaunch(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper","keepAlive":true}'); next(); }, 300); }); }); }, PRESS_GAP_MS); },
     function (next) { req('POST', '/api/config', { port: 18690, headers: { 'Content-Type': 'application/json' }, body: '{"keepInMemory":false}' }, function (st) {
       assert.equal(st, 200); assert.equal(hookLaunch('io.github.chiotas.lightkeeper'), '{"id":"io.github.chiotas.lightkeeper"}\n'); next(); }); },
     // The key on None: nothing read; Home again: read again.
@@ -2535,11 +2543,11 @@ function hookChecks(done) {
   function cats() { try { return cp.execFileSync('pgrep', ['-f', path.join(input, 'event1')]).toString().trim(); } catch (e) { return ''; } }
   function ours(b) { return HOOK_CODES.every(function (c) { return b[c] && b[c].action === 'exec' && b[c].command.indexOf('io.github.chiotas.lightkeeper') !== -1; }); }
   var HOOK_CODES = ['773', '774', '125'];
-  // The others and Lightkeeper's entries, as 1.1.6 writes them or with keepAlive (keepInMemory, #29).
+  // The others and Lightkeeper's entries, as 1.1.6 writes them or asking the boot hook what to launch with (keepInMemory, #29).
   function withOurs(keep) {
     var b = JSON.parse(JSON.stringify(others));
     HOOK_CODES.forEach(function (c) { b[c] = { action: 'exec', command: "if [ -f '" + path.join(__dirname, '..', 'app') + "/appinfo.json' ]; then " + henv.LIGHTKEEPER_LUNA_SEND +
-      " -n 1 luna://com.webos.applicationManager/launch '{\"id\":\"io.github.chiotas.lightkeeper\"" + (keep ? ',"keepAlive":true' : '') + "}'; else /bin/sh '" + data + "/lghome.sh'; fi" }; });
+      " -n 1 luna://com.webos.applicationManager/launch " + (keep ? "\"$(/bin/sh '" + HOOK_SCRIPT + "' --launch io.github.chiotas.lightkeeper)\"" : "'{\"id\":\"io.github.chiotas.lightkeeper\"}'") + "; else /bin/sh '" + data + "/lghome.sh'; fi" }; });
     return b;
   }
   var steps = [
@@ -2580,6 +2588,9 @@ function hookChecks(done) {
       assert.equal(text, JSON.stringify(withOurs(false)));
       post({ keepInMemory: true }, function () {
         assert.equal(fs.readFileSync(keybinds, 'utf8'), JSON.stringify(withOurs(true)));
+        // The entry run as the hook runs it, without a PATH: the launch the TV gets.
+        cp.execFileSync('/bin/sh', ['-c', binds()['773'].command], { env: { LIGHTKEEPER_DATA: data, LIGHTKEEPER_LUNA_SEND: henv.LIGHTKEEPER_LUNA_SEND } });
+        assert.equal(fs.readFileSync(path.join(FAKE, 'calls.log'), 'utf8').trim().split('\n').pop(), 'luna://com.webos.applicationManager/launch {"id":"io.github.chiotas.lightkeeper","keepAlive":true}');
         post({ homeOnly: false }, function () {
           assert.deepEqual(binds(), others);
           post({ homeOnly: true }, function () {

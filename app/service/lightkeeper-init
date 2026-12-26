@@ -9,6 +9,7 @@
 # /tmp/lightkeeper.gen, which every loop checks, and the old loops' luna-send stopped below. Log: /tmp/lightkeeper.log.
 APP=io.github.chiotas.lightkeeper
 HOOK=/var/lib/webosbrew/init.d/60-lightkeeper
+LS=${LIGHTKEEPER_LUNA_SEND:-/usr/bin/luna-send}
 CONFIG=${LIGHTKEEPER_DATA:-/var/lib/lightkeeper}/config.json
 # The last full-screen app, kept across a cold start: what was in front when the TV went off.
 FRONT=/var/lib/lightkeeper/front
@@ -32,12 +33,14 @@ scelta() {
 
 # The config is written pretty-printed by the server, one setting per line.
 set_to() { grep -q "\"$1\": $2" "$CONFIG" 2>/dev/null; }
-# What an app is launched with: Lightkeeper, with "Keep Lightkeeper in memory" on, asks for keepAlive too (#29).
+# What an app is launched with: Lightkeeper, with "Keep Lightkeeper in memory" on, asks for keepAlive too (#29),
+# but not when it is in memory already: Hearth found that such a launch made a TV load the page again.
+in_memoria() { $LS -n 1 -w 3000 luna://com.webos.applicationManager/running '{}' </dev/null 2>/dev/null | grep -q "\"id\" *: *\"$APP\""; }
 lancio() {
-  if [ "$1" = "$APP" ] && set_to keepInMemory true; then echo "{\"id\":\"$1\",\"keepAlive\":true}"; else echo "{\"id\":\"$1\"}"; fi
+  if [ "$1" = "$APP" ] && set_to keepInMemory true && ! in_memoria; then echo "{\"id\":\"$1\",\"keepAlive\":true}"; else echo "{\"id\":\"$1\"}"; fi
 }
-# For lightkeeper.sh and the tests: lightkeeper-init --launch <appId>
-[ "$1" = --launch ] && { lancio "$2"; exit 0; }
+# For the key hook, whose PATH is not known, lightkeeper.sh and the tests: lightkeeper-init --launch <appId>
+[ "$1" = --launch ] && { PATH=/usr/sbin:/usr/bin:/sbin:/bin:$PATH; lancio "$2"; exit 0; }
 
 # The TV taken as off (1) when this script starts within five minutes of the TV
 # starting: a cold start, whose first "Active" opens Lightkeeper. Later (0), it is
@@ -166,7 +169,6 @@ if [ "$1" = --replay ]; then
 fi
 
 LOG=/tmp/lightkeeper.log
-LS=/usr/bin/luna-send
 HERE=$(dirname "$(readlink -f "$0")")
 GEN=$$
 # node fails at every start if its working directory is gone, as an app update leaves it.

@@ -885,9 +885,6 @@ function remoteDevices() {
 
 function where(d) { return d.event + (d.name ? ' (' + d.name + ')' : ''); }
 
-// How Lightkeeper launches itself, here and in the key hook's entries; the boot hook has its own (lancio).
-function ownLaunch() { return (config || loadConfig()).keepInMemory ? { id: APP_ID, keepAlive: true } : { id: APP_ID }; }
-
 // With Lightkeeper already in front, a launch is a relaunch, as GlassHouse's on webOS 4 and later.
 function homePressed(d, code) {
   var now = Date.now(), what = 'remote: Home ' + code + ' on ' + where(d);
@@ -895,7 +892,12 @@ function homePressed(d, code) {
   lastHome = now;
   if (remoteMode !== 'open') return log(what + ': nothing opened (test)');
   log(what + ': opening Lightkeeper');
-  luna('com.webos.applicationManager/launch', ownLaunch());
+  if (!config.keepInMemory) return luna('com.webos.applicationManager/launch', { id: APP_ID });
+  // As the boot hook's lancio: keepAlive (#29), unless Lightkeeper is in memory already.
+  luna('com.webos.applicationManager/running', {}, function (r) {
+    var there = ((r && r.running) || []).some(function (a) { return a && a.id === APP_ID; });
+    luna('com.webos.applicationManager/launch', there ? { id: APP_ID } : { id: APP_ID, keepAlive: true });
+  });
 }
 
 function readRemote(d) {
@@ -987,8 +989,10 @@ function isOurs(b) { return !!b && b.action === 'exec' && String(b.command).inde
 
 // Full paths: the hook runs it from LG's process, whose PATH is not known.
 function hookCommand() {
+  // Kept in memory (#29): the boot hook's script says, at each press, what to launch it with.
+  var params = (config || loadConfig()).keepInMemory ? "\"$(/bin/sh '" + path.join(HERE, 'lightkeeper-init') + "' --launch " + APP_ID + ')"' : "'{\"id\":\"" + APP_ID + "\"}'";
   return "if [ -f '" + APP_DIR + "/appinfo.json' ]; then " + LUNA_SEND + " -n 1 luna://com.webos.applicationManager/launch " +
-    "'" + JSON.stringify(ownLaunch()) + "'; else /bin/sh '" + LG_HOME_SCRIPT + "'; fi";
+    params + "; else /bin/sh '" + LG_HOME_SCRIPT + "'; fi";
 }
 
 /*
