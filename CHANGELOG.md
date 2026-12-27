@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.8 (27 December 2026)
 
 - **A video background**, asked for by users: a video of yours behind the clock and the tiles, muted, over and over. *Add a video*, in the settings under *Background*, sends it to the TV; the switch *Video background* is experimental and off until you turn it on. Off, the Home makes no video element, no timer and no request, and no folder is made on the TV until a video is sent.
   - One video at a time, MP4 or MOV, with H.264 or HEVC inside. It is written to the TV as it comes, and takes the place of the one before only once it is all there, so both need room for a moment; 64 MB stay free. It is kept in `/media/developer/lightkeeper-video`, outside the app, so an update leaves it; removing Lightkeeper takes it away.
