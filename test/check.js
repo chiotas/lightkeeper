@@ -33,6 +33,7 @@ var env = {
   LIGHTKEEPER_DF: path.join(tmp, 'df'), // df, answering with the free space in tmp/df-free, in KB
   LIGHTKEEPER_OWN: path.join(tmp, 'own'), // the copies for the Home, in the app's own/ on a TV
   LIGHTKEEPER_KEY_RECHECK: '0', // the key status asks the TV again at every read, not once a minute
+  LIGHTKEEPER_VIDEO: path.join(tmp, 'video'), // the video background, never this computer's /media
   LIGHTKEEPER_KEY_TEST: path.join(tmp, 'keytest'), // the remote's test, never the TV's /tmp
   LIGHTKEEPER_KEYBINDS: path.join(tmp, 'lginputhook', 'keybinds.json') // Input Hook's, never this computer's /home
 };
@@ -918,6 +919,100 @@ assert.ok(homeHtml.indexOf('\nbody.riposo nav, body.riposo nav.icons a.sel i, bo
 assert.ok(/\n  chiediCasa\(\);\n  sveglia\(\);\n\}/.test(homeHtml), 'last in disegna()');
 assert.ok(/addEventListener\('webOSRelaunch', function \(\) \{\n  sveglia\(\);/.test(homeHtml));
 assert.ok(/\n    if \(setupFallito\) sveglia\(\);/.test(homeHtml));
+// The video background: off as up to 1.1.7, on only with a video there, which only its upload writes.
+assert.equal(s.DEFAULTS.videoBackground, false); assert.equal(s.DEFAULTS.video, null);
+assert.deepEqual(s.validate({ videoBackground: false }, keys), { videoBackground: false });
+[true, 'true', 1].forEach(function (v) { assert.equal(s.validate({ videoBackground: v }, keys), 'videoBackground'); });
+assert.equal(s.validate({ video: { rev: '00000000', bytes: 1 } }, keys), 'video');
+assert.ok(homeHtml.indexOf('\nhtml.video, html.video body { background: transparent !important; }\n') !== -1);
+assert.ok(/\n  aggiorna\(\);\n  mettiVideo\(\);\n  mettiCasa\(\);/.test(homeHtml), 'in disegna(), after the tiles');
+// The Home's own code for it, with a page and a clock that only move when told.
+function cinema(cfg) {
+  var h = { cfg: cfg, ora: 0, timers: [], su: {}, classi: {}, fatti: [], sfondoChiesto: '', body: [] };
+  h.setTimeout = function (f, ms) { return h.timers.push({ f: f, a: h.ora + ms }); };
+  h.clearTimeout = function (n) { if (n) h.timers[n - 1] = null; };
+  h.document = { hidden: false, body: { insertBefore: function (v) { h.body.unshift(v); v.parentNode = this; }, removeChild: function (v) { h.body.splice(h.body.indexOf(v), 1); v.parentNode = null; } },
+    documentElement: { classList: { add: function (c) { h.classi[c] = true; }, remove: function (c) { delete h.classi[c]; } } },
+    addEventListener: function (t, f) { (h.su[t] = h.su[t] || []).push(f); },
+    createElement: function () {
+      var v = { su: {}, paused: true, currentTime: 0, setAttribute: function () {}, removeAttribute: function (a) { delete v[a]; }, load: function () {},
+        addEventListener: function (t, f) { v.su[t] = f; }, pause: function () { v.paused = true; h.fatti.push('pause'); },
+        play: function () { h.fatti.push(h.document.hidden ? 'play hidden' : 'play'); v.paused = false; } }; // no promise, as old engines
+      h.fatti.push('made');
+      return v;
+    } };
+  var a = homeHtml.indexOf('/*\n * The video background'); assert.ok(a !== -1);
+  vm.runInNewContext(homeHtml.slice(a, homeHtml.indexOf('/*\n * Icons that hide', a)), h);
+  h.manda = function (t, e) { (h.su[t] || []).forEach(function (f) { f(e || {}); }); return h.did(); };
+  h.did = function () { var f = h.fatti; h.fatti = []; return f; };
+  // The time goes on by ms, each timer when due; a video that plays moves, unless it is stuck.
+  h.passa = function (ms) {
+    for (var fine = h.ora + ms; h.ora < fine;) {
+      h.ora += 100;
+      h.body.forEach(function (v) { if (!v.paused && !h.fermo) v.currentTime += 0.1; });
+      h.timers.forEach(function (t, i) { if (t && t.a <= h.ora) { h.timers[i] = null; t.f(); } });
+    }
+    return h.did();
+  };
+  h.vista = function (si) { h.document.hidden = !si; return h.manda('visibilitychange'); };
+  h.attese = function () { return h.timers.filter(Boolean).length; };
+  return h;
+}
+var FILM = { src: 'file:///v/video-1.mp4', bytes: 9 };
+// Off with a video stored, on with none, a config kept by 1.1.7: no element and no timer, whatever happens.
+[{ videoBackground: false, video: FILM }, { videoBackground: true, video: null }, {}].forEach(function (c) {
+  var h = cinema(c);
+  h.mettiVideo();
+  ['keydown', 'click', 'wheel', 'mousemove', 'webOSRelaunch'].forEach(function (t) { h.manda(t, { clientX: 1, clientY: 1 }); });
+  h.vista(false); h.vista(true);
+  assert.deepEqual(h.did(), []); assert.equal(h.timers.length, 0); assert.deepEqual(h.body, []); assert.deepEqual(h.classi, {});
+});
+(function () {
+  var h = cinema({ videoBackground: true, video: FILM }), v, MIN5 = 5 * 60000;
+  // After the Home is drawn and the picture is in; the page see-through only once it plays.
+  h.sfondoChiesto = 'pic'; h.mettiVideo(); assert.deepEqual(h.did(), []);
+  assert.deepEqual(h.passa(3000), [], 'the picture first');
+  h.sfondoChiesto = ''; assert.deepEqual(h.passa(400), ['made', 'play']);
+  v = h.body[0]; assert.ok(v.muted && v.loop); assert.equal(v.src, FILM.src); assert.deepEqual(h.classi, {});
+  v.su.playing(); assert.ok(h.classi.video);
+  // Drawn again, with another description of the same video too: it goes on.
+  h.cfg = JSON.parse(JSON.stringify(h.cfg)); h.mettiVideo(); assert.deepEqual(h.did(), []); assert.equal(h.body[0], v);
+  // Five minutes without a key pause it; a pointer event at the same place is no movement.
+  h.manda('mousemove', { clientX: 1, clientY: 1 });
+  assert.deepEqual(h.passa(MIN5 - 100), []); assert.deepEqual(h.manda('mousemove', { clientX: 1, clientY: 1 }), []);
+  assert.deepEqual(h.passa(100), ['pause']); assert.ok(h.classi.video, 'its last frame stays');
+  assert.deepEqual(h.passa(MIN5), []);
+  // Each of these plays it again, and starts the five minutes again.
+  [['keydown', {}], ['click', {}], ['wheel', {}], ['mousemove', { clientX: 2, clientY: 1 }], ['webOSRelaunch', {}]].forEach(function (e) {
+    assert.deepEqual(h.manda(e[0], e[1]), ['play'], e[0]);
+    assert.deepEqual(h.passa(MIN5 - 100), [], e[0]); assert.deepEqual(h.passa(100), ['pause'], e[0]);
+  });
+  h.manda('keydown'); h.did();
+  // Hidden: nothing is played, by a key or a relaunch either, and no timer waits. Back: played, and it moves.
+  v.paused = true; h.vista(false); h.manda('webOSRelaunch'); assert.equal(h.attese(), 0); assert.deepEqual(h.passa(MIN5), []);
+  h.vista(true); assert.deepEqual(h.passa(5000), ['play']); assert.equal(h.body[0], v);
+  // Back, and it does not move: made again once, the picture meanwhile; then no more until the next return.
+  h.vista(false); h.vista(true); h.fermo = true;
+  assert.deepEqual(h.passa(2400), ['play', 'pause', 'made', 'play']); assert.equal(h.body.length, 1); assert.notEqual(h.body[0], v); assert.deepEqual(h.classi, {});
+  assert.deepEqual(h.passa(60000), []);
+  // It cannot be played: the picture, the element away, and nothing more until the Home is left and comes back.
+  h.fermo = false; h.body[0].su.playing(); h.body[0].su.error(); assert.deepEqual(h.did(), ['pause']);
+  assert.deepEqual(h.body, []); assert.deepEqual(h.classi, {}); assert.deepEqual(h.passa(60000), []); assert.deepEqual(h.manda('keydown'), []);
+  h.vista(false); h.vista(true); assert.deepEqual(h.passa(400), ['made', 'play']); h.body[0].su.playing();
+  // Another video takes its place; turned off, or taken away, it goes at once, with its timers.
+  v = h.body[0]; h.cfg = { videoBackground: true, video: { src: 'file:///v/video-2.mp4', bytes: 9 } }; h.mettiVideo();
+  assert.deepEqual(h.body, []); assert.equal(v.src, undefined); assert.deepEqual(h.classi, {});
+  h.passa(1000); assert.equal(h.body[0].src, 'file:///v/video-2.mp4'); h.body[0].su.playing();
+  h.cfg = { videoBackground: true, video: null }; h.mettiVideo();
+  assert.deepEqual(h.body, []); assert.deepEqual(h.classi, {}); assert.equal(h.attese(), 0);
+  // Turned on while the Home is hidden: made when it shows.
+  h.did(); h.document.hidden = true; h.cfg = { videoBackground: true, video: FILM }; h.mettiVideo(); assert.deepEqual(h.passa(5000), []);
+  h.vista(true); assert.deepEqual(h.passa(400), ['made', 'play']);
+})();
+// The settings: the switch only with a video there, and no limit of time on its upload.
+assert.ok(/<input type="checkbox" class="switch" id="video-bg" role="switch">/.test(paginaImpostazioni));
+assert.ok(paginaImpostazioni.indexOf("$('video-bg').disabled = !cfg.video;") !== -1);
+assert.ok(paginaImpostazioni.indexOf("x.timeout = type === 'video/mp4' ? 0 : type ? 120000 : 15000;") !== -1);
 // The tiles' icons from the server, kept by the Home as data: shown at once the next time, before
 // the server answers, and changed when the server's differs; not kept for the open apps' panel.
 // The server answers when told to (rispondi), with the icon given or none, as when it is not up.
@@ -1454,7 +1549,7 @@ function httpChecks() {
     if (i === steps.length) {
       child.removeAllListeners('exit');
       child.kill();
-      return batchChecks(function () { portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { hookChecks(function () { console.log('check: all good'); }); }); }); }); }); }); }); }); });
+      return batchChecks(function () { portChecks(function () { updateChecks(function () { migrationChecks(function () { inputChecks(function () { haChecks(function () { remoteChecks(function () { everyChecks(function () { hookChecks(function () { videoChecks(function () { console.log('check: all good'); }); }); }); }); }); }); }); }); }); });
     }
     steps[i](function () { run(i + 1); });
   }
@@ -1506,7 +1601,7 @@ function batchChecks(done) {
       document: { querySelector: function () { return { value: '1920' }; } },
       localStorage: { setItem: function (k, v) { did.push(k + ' ' + v); } },
       window: { confirm: function (q) { asked.push(q); return yes; } },
-      renderBg: function () { did.push('renderBg'); }, preview: function () { did.push('preview'); }, space: function () { did.push('space'); },
+      renderBg: function () { did.push('renderBg'); }, renderVideo: function () { did.push('renderVideo'); }, preview: function () { did.push('preview'); }, space: function () { did.push('space'); },
       XMLHttpRequest: function () {
         var x = this, headers = {};
         x.upload = {};
@@ -1515,6 +1610,7 @@ function batchChecks(done) {
         x.send = function (body) {
           did.push(x.m + ' ' + x.u.replace(/my-[0-9a-f]{8}/, 'ID') + (body ? ' ' + body.length : ''));
           assert.equal(flying++, 0, 'one request at a time');
+          if (body) headers['Content-Length'] = Buffer.byteLength(body); // as a browser does
           if (down) return setImmediate(during(function () { flying--; x.onerror(); })); // the TV does not answer
           req(x.m, x.u, { port: PORT, headers: headers, body: body }, during(function (st, j, h, raw) {
             flying--;
@@ -1682,6 +1778,30 @@ function batchChecks(done) {
       });
     }
   ];
+  // A video: the room asked before it goes, then sent whole, neither measured nor resized, and not counted as a
+  // picture; refused before it goes when there is no room, and with the TV's reason when it is no video.
+  steps.push(function (next) {
+    function film(name, body) { body.name = name; body.size = body.length; return body; }
+    var good = film('v.mp4', Buffer.from('\0\0\0\x18ftypisom and the rest')), GOING = 'Sending the video… ', ASK = ['status ' + GOING, 'GET /api/video'];
+    function one(f, after, cb) { did = []; pick('video-file', [f], function () { assert.deepEqual(did, ASK.concat(after)); assert.equal(page.$('bg-sent').hidden, true); cb(); }); }
+    one(good, ['POST /api/video ' + good.length, 'status ' + GOING + '100%', 'status Saved', 'fades', 'renderVideo'], function () {
+      one(film('x.mp4', Buffer.from('not a video')), ['POST /api/video 11', 'status ' + GOING + '100%', 'status Not saved: an MP4 or MOV video is expected !'], function () {
+        fs.writeFileSync(dfFree, String(64 * 1024));
+        one(good, ['status Not saved: the TV would have less than 64 MB free. Choose a smaller video, or remove the one there first. !'], function () {
+          fs.writeFileSync(dfFree, '10485760');
+          did = [];
+          var first = pic('a.jpg', night);
+          first.meanwhile = function () { page.$('video-file').files = [good]; page.$('video-file').onchange(); };
+          page.$('bg-sent').hidden = true;
+          pick('file', [first], function () {
+            assert.equal(did.filter(function (d) { return d === 'status Sending 2 of 2… '; }).length, 1); assert.equal(did.pop(), 'renderVideo');
+            assert.equal(page.$('bg-sent').hidden, true);
+            config(function (c) { assert.equal(c.video.bytes, good.length); assert.equal(c.videoBackground, false); req('DELETE', '/api/background?id=' + c.mine[8], { port: PORT, headers: { 'X-Lightkeeper-Pin': page.pin } }, function () { next(); }); });
+          });
+        });
+      });
+    });
+  });
   // The crop chosen picture by picture, after the checks above, which are as they were: they ran with its switch
   // off, on a page that has it. For it the stand-in gains what the page asks of a browser: the size of a picture,
   // from an Image given an object URL, each URL counted until it is let go; a slider that keeps its value; and a
@@ -2810,5 +2930,90 @@ function everyChecks(done) {
     stop();
     done();
   }
+  run(0);
+}
+
+// The video background's upload, against a server of its own, with minutes of 400 ms: written as it comes, in
+// place only when whole; whatever goes wrong leaves the video there was and no part file.
+function videoChecks(done) {
+  var server = path.join(__dirname, '..', 'app', 'service', 'server.js'), PORT = 18590, net = require('net'), venv = {};
+  Object.keys(process.env).forEach(function (k) { venv[k] = process.env[k]; });
+  var folder = venv.LIGHTKEEPER_VIDEO = path.join(tmp, 'video-own'), data = venv.LIGHTKEEPER_DATA = path.join(tmp, 'data-video');
+  venv.LIGHTKEEPER_PORT = String(PORT); venv.LIGHTKEEPER_MINUTE = '400';
+  venv.LIGHTKEEPER_PORT_FILE = path.join(tmp, 'port-video'); venv.LIGHTKEEPER_OWN = path.join(tmp, 'own-video');
+  // df that knows where it is asked about: 10 GB anywhere, but for the partition of the videos (tmp, until the folder is made).
+  var room = path.join(tmp, 'video-free'), df = venv.LIGHTKEEPER_DF = path.join(tmp, 'df-video');
+  fs.writeFileSync(df, '#!/bin/sh\nn=10485760\ncase "$2" in "' + folder + '"|"' + tmp + '") n=$(cat "' + room + '") ;; esac\necho Filesystem\necho "/dev/fake 20971520 1 $n 1% /x"\n', { mode: 493 });
+  fs.writeFileSync(room, '10485760');
+  var child, film = Buffer.concat([Buffer.from('\0\0\0\x18ftypqt  '), Buffer.alloc(300000, 7)]), kept;
+  function start(next) {
+    var logged = '';
+    child = spawn(process.execPath, [server], { env: venv, stdio: ['ignore', 'pipe', 'inherit'] });
+    child.on('exit', function (code) { console.error(logged); assert.fail('server exited ' + code); });
+    child.stdout.on('data', function (d) { logged += d; if (next && / on port \d+/.test(logged)) { var n = next; next = null; n(); } });
+  }
+  function stop() { child.removeAllListeners('exit'); child.kill(); }
+  function files() { return fs.existsSync(folder) ? fs.readdirSync(folder).sort() : null; }
+  function post(body, cb, headers) {
+    var h = { 'Content-Type': 'video/mp4', 'Content-Length': body.length };
+    Object.keys(headers || {}).forEach(function (k) { h[k] = headers[k]; });
+    req('POST', '/api/video', { port: PORT, headers: h, body: body }, cb);
+  }
+  function get(cb) { req('GET', '/api/config', { port: PORT }, function (st, j) { assert.equal(st, 200); cb(j); }); }
+  function turn(on, cb) { var o = json({ videoBackground: on }); o.port = PORT; req('POST', '/api/config', o, cb); }
+  // The video there was, and nothing else in the folder, once the server has seen to it.
+  function same(next, n) { if (files().join() !== kept && n !== 0) return setTimeout(function () { same(next, (n || 60) - 1); }, 50); assert.equal(files().join(), kept); get(function (c) { assert.equal(c.video.src, 'file://' + path.join(folder, kept)); next(); }); }
+  // An upload that says it is as long as the film, and sends half.
+  function half(cb) {
+    var c = net.connect(PORT, '127.0.0.1', function () {
+      c.write('POST /api/video HTTP/1.1\r\nHost: 127.0.0.1:' + PORT + '\r\nContent-Type: video/mp4\r\nContent-Length: ' + film.length + '\r\n\r\n');
+      c.write(film.slice(0, film.length / 2));
+      (function wait() { if (files().indexOf('upload.part') === -1) return setTimeout(wait, 20); cb(c); })();
+    });
+    c.on('error', function () {});
+  }
+  var steps = [
+    start,
+    // Nothing touched: no folder, by the reads of the config, a save or the question of the room.
+    function (next) { get(function (c) { assert.equal(c.video, null); assert.equal(c.videoBackground, false); turn(true, function (st) { assert.equal(st, 400);
+      req('GET', '/api/video', { port: PORT }, function (st2, j) { assert.equal(st2, 200); assert.equal(j.free, 10485760 * 1024); assert.equal(files(), null, 'no folder'); next(); }); }); }); },
+    // Its guards, before a byte is kept.
+    function (next) { post(film, function (st) { assert.equal(st, 415);
+      post(film, function (st2) { assert.equal(st2, 415);
+        req('POST', '/api/video', { port: PORT, headers: { 'Content-Type': 'video/mp4', 'Transfer-Encoding': 'chunked' }, body: film }, function (st3) { assert.equal(st3, 411);
+          fs.writeFileSync(room, String(64 * 1024 + 200)); // 200 KB over the margin, there alone
+          post(film, function (st4, j) { assert.equal(st4, 507); assert.equal(j.error, 'space'); fs.writeFileSync(room, '10485760'); assert.equal(files(), null); next(); });
+        });
+      }, { Origin: 'http://evil.example' }); }, { 'Content-Type': 'text/plain' }); },
+    // Saved whole, readable by the Home, off until turned on; the config says where it is and how big.
+    function (next) { post(film, function (st, j) {
+      assert.equal(st, 200); kept = files().join(); assert.ok(/^video-[0-9a-f]{8}\.mp4$/.test(kept), kept);
+      assert.deepEqual(j.config.video, { src: 'file://' + path.join(folder, kept), bytes: film.length }); assert.equal(j.config.videoBackground, false);
+      assert.ok(fs.readFileSync(path.join(folder, kept)).equals(film));
+      assert.equal(fs.statSync(folder).mode & 511, 493); assert.equal(fs.statSync(path.join(folder, kept)).mode & 511, 420);
+      turn(true, function (st2, j2) { assert.equal(st2, 200); assert.equal(j2.config.videoBackground, true); next(); });
+    }); },
+    // No MP4 or MOV; cut halfway: the video there was stays.
+    function (next) { post(jpeg, function (st) { assert.equal(st, 400); same(next); }); },
+    function (next) { half(function (c) { c.destroy(); same(next); }); },
+    // Two at once: the second is refused. The first, stalled, is let go by the server after its two minutes.
+    function (next) { half(function (c) {
+      var t0 = Date.now();
+      post(film, function (st) { assert.equal(st, 409); });
+      c.on('close', function () { assert.ok(Date.now() - t0 < 3000, 'closed by the server'); same(next); });
+    }); },
+    // Another in its place: a new name, the old one gone, still on.
+    function (next) { post(film, function (st, j) { assert.equal(st, 200); assert.notEqual(files().join(), kept); kept = files().join(); assert.ok(/^video-/.test(kept)); assert.equal(j.config.videoBackground, true); same(next); }); },
+    // Started again: what a cut upload left goes, the video stays. Its file missing or cut short: none, for the Home.
+    function (next) { stop(); fs.writeFileSync(path.join(folder, 'upload.part'), 'x'); fs.writeFileSync(path.join(folder, 'video-00000000.mp4'), 'x'); start(function () { same(next); }); },
+    function (next) { fs.writeFileSync(path.join(folder, kept), 'x'); get(function (c) { assert.equal(c.video, null); fs.unlinkSync(path.join(folder, kept)); get(function (c2) { assert.equal(c2.video, null); next(); }); }); },
+    // Taken away, with its switch; and with the app.
+    function (next) { post(film, function () { req('DELETE', '/api/video', { port: PORT }, function (st, j) {
+      assert.equal(st, 200); assert.equal(j.config.video, null); assert.equal(j.config.videoBackground, false); assert.deepEqual(files(), []);
+      post(film, function (st2) { assert.equal(st2, 200); stop();
+        require('child_process').execFileSync(process.execPath, [server, '--uninstall'], { env: venv }); assert.equal(files(), null); next(); });
+    }); }); }
+  ];
+  function run(i) { if (i < steps.length) return steps[i](function () { run(i + 1); }); done(); }
   run(0);
 }

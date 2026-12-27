@@ -14,6 +14,7 @@ __pycache__/
 test/fake-tv/port
 test/fake-tv/running
 test/fake-tv/session
+test/fake-tv/video/
 test/fake-tv/inputs
 test/fake-tv/refuse-input
 app/own/

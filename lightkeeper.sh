@@ -131,7 +131,7 @@ case "$1" in
   uninstall)
     tv "if [ -f $APPDIR/service/server.js ]; then node $APPDIR/service/server.js --uninstall; fi
       p=\$(cat /tmp/lightkeeper.pid 2>/dev/null); [ -n \"\$p\" ] && grep -q lightkeeper /proc/\$p/cmdline 2>/dev/null && kill \$p
-      rm -f /var/lib/webosbrew/init.d/60-lightkeeper; true"
+      rm -f /var/lib/webosbrew/init.d/60-lightkeeper; rm -rf /media/developer/lightkeeper-video; true"
     echo "Lightkeeper is gone. The Home key goes back to LG's Home." ;;
   preview) exec sh "$DIR/test/fake-tv/serve.sh" ;;
   *) sed -n '2,/^[^#]/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 2 ;;

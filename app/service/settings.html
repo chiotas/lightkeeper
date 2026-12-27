@@ -266,8 +266,8 @@ li .sub.url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file { position: absolute; opacity: 0; width: 1px; height: 1px; }
 /* Add a picture and Add a folder: side by side, or one under the other on a narrow screen, the same gap
    either way. The gap above them is theirs, so the first stays where the only button was. */
-#bg-add { margin-top: 8px; }
-#bg-add .btn { margin: 10px 10px 0 0; }
+#bg-add, #video-add { margin-top: 8px; }
+#bg-add .btn, #video-add .btn { margin: 10px 10px 0 0; }
 /* What became of several pictures sent together: a line for each one left out, its name whole. */
 #bg-sent { white-space: pre-line; word-wrap: break-word; }
 /* The crop of a picture about to go: the part the TV will show, moved by the slider under it. */
@@ -468,6 +468,16 @@ footer a { color: var(--muted); }
         <p class="note" id="bg-sent" aria-live="polite" hidden></p>
         <p class="note" id="bg-space" aria-live="polite"></p>
         <p class="note" id="bg-note" data-t="sizeNote">The picture is cropped to 16:9 and resized on this device before it is sent.</p>
+        <div class="row">
+          <label for="video-bg"><span data-t="videoBg">Video background</span><span class="sub" data-t="videoLede">A video of yours in place of the picture, muted, over and over. The picture shows until it plays, or if it cannot. After five minutes without a key it pauses, so that the TV's screen saver can start. MP4 with H.264 or HEVC. Experimental: older TVs may stutter.</span></label>
+          <input type="checkbox" class="switch" id="video-bg" role="switch">
+        </div>
+        <p class="note" id="video-note" aria-live="polite"></p>
+        <div class="actions" id="video-add">
+          <input class="file" type="file" id="video-file" accept="video/mp4,video/quicktime">
+          <label class="btn" for="video-file" id="choose-video" tabindex="0" data-t="chooseVideo">Add a video</label>
+          <button class="btn" type="button" id="video-remove" data-t="videoRemove" hidden>Remove the video</button>
+        </div>
         <div class="range">
           <label for="veil" data-t="veil">Shade</label>
           <span class="sub note" data-t="veilLede">How dark the picture is behind the time and the tiles.</span>
@@ -699,6 +709,10 @@ footer a { color: var(--muted); }
       cc0: 'public domain (CC0)', ccbysa: 'CC BY-SA 3.0', own: 'made for Lightkeeper', night: 'Night at sea', nightShort: 'Night', dawn: 'Dawn at sea',
       dawnShort: 'Dawn', choose: 'Add a picture', size: 'Size',
       sizeNote: 'The picture is cropped to 16:9 and resized on this device before it is sent.',
+      videoBg: 'Video background', chooseVideo: 'Add a video', videoRemove: 'Remove the video',
+      videoLede: 'A video of yours in place of the picture, muted, over and over. The picture shows until it plays, or if it cannot. After five minutes without a key it pauses, so that the TV\'s screen saver can start. MP4 with H.264 or HEVC. Experimental: older TVs may stutter.',
+      videoMine: 'Your video: ', videoMineEnd: '. Another one takes its place.', videoNone: 'No video yet: add one to turn this on.', videoAsk: 'Remove the video from the TV?',
+      sendingVideo: 'Sending the video… ', videoSpaceEnd: ' free. Choose a smaller video, or remove the one there first.',
       sending: 'Sending the picture… ', notImage: 'This browser cannot open that file as a picture.',
       chooseDir: 'Add a folder', sendingOne: 'Sending ', of: ' of ', addedEnd: ' pictures added.', notSent: ' not sent.',
       manyAsk: 'Send ', manyAskEnd: ' pictures to the TV?',
@@ -799,7 +813,7 @@ footer a { color: var(--muted); }
     x.open(method, url);
     if (pin) x.setRequestHeader('X-Lightkeeper-Pin', pin);
     if (body !== null && body !== undefined) x.setRequestHeader('Content-Type', type || 'application/json');
-    x.timeout = type ? 120000 : 15000;
+    x.timeout = type === 'video/mp4' ? 0 : type ? 120000 : 15000; // a video takes what it takes
     x.onload = function () {
       var r = null;
       try { r = JSON.parse(x.responseText); } catch (e) {}
@@ -1689,6 +1703,13 @@ footer a { color: var(--muted); }
     });
   }
 
+  function renderVideo() {
+    $('video-bg').checked = !!(cfg.video && cfg.videoBackground);
+    $('video-bg').disabled = !cfg.video;
+    $('video-note').textContent = cfg.video ? t.videoMine + mb(cfg.video.bytes) + t.videoMineEnd : t.videoNone;
+    $('video-remove').hidden = !cfg.video;
+  }
+
   function toBlob(canvas, cb, type) {
     type = type || 'image/jpeg';
     if (canvas.toBlob) return canvas.toBlob(cb, type, 0.88);
@@ -1734,9 +1755,12 @@ footer a { color: var(--muted); }
   // the block under the buttons: Send sends the part the slider shows, Leave it out goes on to the next, and
   // those left out are counted apart, as they are no mistake.
   var queue = [], total = 0, added = 0, failed = [], skipped = 0, cropping = null; // cropping: [the job waiting, its picture's URL]
-  function sending() { return total > 1 ? t.sendingOne + (total - queue.length) + t.of + total + '… ' : t.sending; }
+  // A video waits its turn among them, as a job of size 'video'; one sent leaves the count, which is of pictures.
+  var isVideo = false;
+  function sending() { return total > 1 ? t.sendingOne + (total - queue.length) + t.of + total + '… ' : isVideo ? t.sendingVideo : t.sending; }
   function sendNext() {
     var job = queue.shift();
+    isVideo = !!job && job[1] === 'video';
     if (!job) {
       if (total > 1) {
         var left = total - added - failed.length - skipped, sent = $('bg-sent');
@@ -1748,7 +1772,7 @@ footer a { color: var(--muted); }
       total = 0;
       return;
     }
-    if (!$('crop').checked) return send(job);
+    if (isVideo || !$('crop').checked) return send(job);
     var URLs = window.URL || window.webkitURL, url = URLs.createObjectURL(job[0]), img = new Image();
     img.onload = function () {
       var free = cropBox(img.naturalWidth, img.naturalHeight).free, pos = $('crop-pos');
@@ -1791,6 +1815,23 @@ footer a { color: var(--muted); }
       sendNext();
     }
     status(sending());
+    if (isVideo) {
+      // The room asked first: the TV's refusal could be read only after the whole video had gone.
+      return api('GET', '/api/video', null, function (r) {
+        function full(keep) { fail(t.noSpace + mb(keep) + t.videoSpaceEnd); }
+        if (!r) return fail(t.notSaved + t.offline, true);
+        if (r.free !== null && r.free - f.size < r.keepFree) return full(r.keepFree);
+        api('POST', '/api/video', f, function (r, raw, st) {
+          if (raw && raw.error === 'space') return full(raw.keepFree);
+          if (!r) return fail(t.notSaved + ((raw && raw.error) || t.offline), !st);
+          cfg = r.config;
+          total--;
+          status(t.saved);
+          renderVideo();
+          sendNext();
+        }, 'video/mp4');
+      });
+    }
     resize(f, job[1], function (blob) {
       if (!blob) return fail(t.notImage);
       api('POST', '/api/background', blob, function (r, raw, st) {
@@ -1823,7 +1864,26 @@ footer a { color: var(--muted); }
     if (idle) { added = 0; failed = []; skipped = 0; $('bg-sent').hidden = true; sendNext(); }
   }
   $('file').onchange = $('dir').onchange = chosen;
-  $('choose').onkeydown = $('choose-dir').onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $(this.htmlFor).click(); } };
+  $('video-file').onchange = function () {
+    var f = this.files && this.files[0];
+    this.value = '';
+    if (!f) return;
+    queue.push([f, 'video']);
+    if (!total++) { added = 0; failed = []; skipped = 0; $('bg-sent').hidden = true; sendNext(); }
+  };
+  $('video-bg').onchange = function () { save({ videoBackground: this.checked }, renderVideo); };
+  $('video-remove').onclick = function () {
+    if (!window.confirm(t.videoAsk)) return;
+    status(t.saving);
+    api('DELETE', '/api/video', null, function (r) {
+      if (!r) return status(t.notSaved + t.offline, true);
+      cfg = r.config;
+      status(t.saved);
+      renderVideo();
+      $('choose-video').focus(); // the button pressed is gone
+    });
+  };
+  $('choose').onkeydown = $('choose-dir').onkeydown = $('choose-video').onkeydown = function (e) { if (e.keyCode === 13 || e.keyCode === 32) { e.preventDefault(); $(this.htmlFor).click(); } };
   // A folder, only where the browser's file input can give one.
   if ('webkitdirectory' in $('dir')) $('choose-dir').hidden = false;
   $('random-bg').onchange = function () { save({ randomBackground: this.checked }, renderBg); };
@@ -2314,6 +2374,7 @@ footer a { color: var(--muted); }
     renderTiles();
     renderBg();
     space();
+    renderVideo();
     renderKeys();
     keyNote(cfg.keyStatus || 'active');
     radios('tileStyle', cfg.tileStyle, function (v) { save({ tileStyle: v }); });

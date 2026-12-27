@@ -24,6 +24,10 @@ body {
   background: center / cover no-repeat #000;
   text-shadow: 0 2px 24px rgba(0, 0, 0, .5);
 }
+/* The video background, first in the page: the TV plays it on a plane under the page, which goes
+   see-through once it plays. !important, over the picture sfondo() puts on the body itself. */
+#video { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
+html.video, html.video body { background: transparent !important; }
 /* The veil: dark from the top left for the time, from the bottom for the tiles.
    Its opacity is the strength set in the settings. */
 #veil {
@@ -526,10 +530,99 @@ function disegna() {
   else sfondo(f[0], f[1]);
   seleziona(iniziale());
   aggiorna();
+  mettiVideo();
   mettiCasa();
   chiediCasa();
   sveglia();
 }
+
+/*
+ * The video background, with videoBackground on and a video stored: made a second after the Home is drawn
+ * and once the picture is in, which stays until the video plays and comes back when it cannot. While it
+ * plays LG's screen saver does not start (C1, webOS 6.5.3), so five minutes with nothing pressed pause it.
+ * The TV pauses it when an app opens. Hearth had TVs where it then stayed black and play() did nothing:
+ * after a return or a pause it is made again, once, if it does not move.
+ */
+var FERMA_VIDEO = 5 * 60000;
+var video = null, videoSrc = '', videoFermo = false, videoPunto = '';
+var videoParte = null, videoGuarda = null, videoQuiete = null;
+// Called at each drawing: the same video goes on as it is.
+function mettiVideo() {
+  var src = cfg.videoBackground && cfg.video ? cfg.video.src : '';
+  if (src === videoSrc) return;
+  videoSrc = src;
+  clearTimeout(videoParte);
+  clearTimeout(videoQuiete);
+  togliVideo();
+  if (!src) return;
+  videoParte = setTimeout(faiVideo, 1000);
+  muoviVideo();
+}
+function togliVideo() {
+  var v = video;
+  video = null;
+  videoFermo = false;
+  clearTimeout(videoGuarda);
+  document.documentElement.classList.remove('video');
+  if (!v) return;
+  try { v.pause(); v.removeAttribute('src'); v.load(); } catch (e) {}
+  v.parentNode.removeChild(v);
+}
+function faiVideo() {
+  if (document.hidden) return; // made when the Home shows
+  if (sfondoChiesto) { videoParte = setTimeout(faiVideo, 300); return; }
+  var v = video = document.createElement('video');
+  v.id = 'video';
+  v.muted = v.loop = true;
+  v.preload = 'auto';
+  v.setAttribute('aria-hidden', 'true');
+  v.addEventListener('playing', function () { if (v === video) document.documentElement.classList.add('video'); });
+  v.addEventListener('error', function () { if (v === video) togliVideo(); });
+  v.src = videoSrc;
+  document.body.insertBefore(v, document.body.firstChild);
+  suonaVideo();
+}
+function suonaVideo() {
+  // Old engines answer nothing, newer ones a promise.
+  try { var p = video.play(); if (p && p['catch']) p['catch'](function () {}); } catch (e) {}
+}
+function riprendiVideo() {
+  if (document.hidden || !video) return;
+  var v = video, t = v.currentTime;
+  suonaVideo();
+  clearTimeout(videoGuarda);
+  videoGuarda = setTimeout(function () {
+    if (v !== video || !v.paused && v.currentTime !== t) return;
+    togliVideo();
+    faiVideo();
+  }, 2000);
+}
+// Something pressed or moved: the five minutes start again, and a video they paused plays.
+function muoviVideo() {
+  clearTimeout(videoQuiete);
+  if (!videoSrc || document.hidden) return;
+  videoQuiete = setTimeout(function () { videoFermo = true; if (video) video.pause(); }, FERMA_VIDEO);
+  if (videoFermo) { videoFermo = false; riprendiVideo(); }
+}
+// Before the page's own listeners, which may stop an event, and without touching it.
+['keydown', 'click', 'wheel', 'mousemove', 'webOSRelaunch'].forEach(function (t) {
+  document.addEventListener(t, function (e) {
+    // Chromium also sends a mousemove at the same place, when what is under the pointer changes.
+    var qui = t === 'mousemove' ? e.clientX + ',' + e.clientY : '';
+    if (qui && qui === videoPunto) return;
+    videoPunto = qui || videoPunto;
+    muoviVideo();
+  }, true);
+});
+document.addEventListener('visibilitychange', function () {
+  clearTimeout(videoParte);
+  clearTimeout(videoGuarda);
+  clearTimeout(videoQuiete);
+  if (document.hidden || !videoSrc) return;
+  videoFermo = false;
+  muoviVideo();
+  videoParte = setTimeout(video ? riprendiVideo : faiVideo, 300);
+});
 
 /*
  * Icons that hide, with hideTilesAfter set: that many seconds without a key or a movement of the pointer,

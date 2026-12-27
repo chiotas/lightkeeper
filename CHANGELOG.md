@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A video background**, asked for by users: a video of yours behind the clock and the tiles, muted, over and over. *Add a video*, in the settings under *Background*, sends it to the TV; the switch *Video background* is experimental and off until you turn it on. Off, the Home makes no video element, no timer and no request, and no folder is made on the TV until a video is sent.
+  - One video at a time, MP4 or MOV, with H.264 or HEVC inside. It is written to the TV as it comes, and takes the place of the one before only once it is all there, so both need room for a moment; 64 MB stay free. It is kept in `/media/developer/lightkeeper-video`, outside the app, so an update leaves it; removing Lightkeeper takes it away.
+  - The picture shows until the video plays, and comes back if it cannot. The video starts about a second after the Home is drawn, once the picture is in. With a random background, the pictures go on changing underneath, unseen.
+  - After five minutes with nothing pressed and the pointer still, the video pauses, as LG's screen saver does not start while one plays; the next key or movement plays it again and does its own job too. Back on the Home from an app it plays again, and is made again if it does not move, as [Hearth](https://github.com/rudra-avatar/Hearth) does.
+  - Measured on a C1 with webOS 6.5.3 with a prototype put into the open Home, not with this version: a 1080p H.264 and a 4K HEVC video played under the Home, with the arrows and the launch of apps as without; the TV paused the video when an app opened, and it played again on the way back; with a video playing the screen saver did not start in three and a half minutes, and about two minutes after it was paused it did.
+  - This version was tried in the checks and in a computer's browser, Chrome without a window, against the stand-in TV; not on a TV yet, nor on other webOS versions.
+
 ## 1.1.7 (26 December 2026)
 
 - **Keep Lightkeeper in memory** ([#29](https://github.com/chiotas/lightkeeper/issues/29)), as asked for an LG 55UH750V with webOS 3.4.3, so that Home may show sooner. The new switch, in the settings under *Remote and power*, is experimental and off until you turn it on. On, Lightkeeper launches itself with webOS's `keepAlive`, which asks the TV not to close it when another app opens: from the remote on webOS 2 and 3, from the key hook of *Home opens only Lightkeeper*, whose entries in `keybinds.json` change at once, and at power on and after Back from the last app. When Lightkeeper is in memory already the launch is a plain one, which takes a question to the TV first, 20 to 30 ms on a C1. Off, every launch and every entry is the same as in 1.1.6.

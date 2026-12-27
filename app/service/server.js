@@ -63,10 +63,13 @@ var MY_LOGOS = path.join(DATA, 'logos');
 var LOGO_ID = /^up-[0-9a-f]{8}$/;
 var MAX_LOGO = 1024 * 1024;
 var MAX_LOGOS = 50;
+// The video background, one at a time, as video-<rev>.mp4: outside the app's folder, which an update
+// empties, and outside DATA, which has less room. Made by the first upload.
+var VIDEO = process.env.LIGHTKEEPER_VIDEO || '/media/developer/lightkeeper-video';
 // A new mark each time the TV comes on, written by the boot hook; the background picked for it.
 var SESSION_FILE = process.env.LIGHTKEEPER_SESSION || '/tmp/lightkeeper.session';
 var BG_SESSION = path.join(DATA, 'background-session.json');
-// A minute, for backgroundEvery: only the tests shorten it.
+// A minute, for backgroundEvery and a video that stops coming: only the tests shorten it.
 var MINUTE = +process.env.LIGHTKEEPER_MINUTE || 60000;
 // The backgrounds the app carries, by id, from backgrounds/index.json.
 var PRESETS = (function () {
@@ -144,6 +147,9 @@ var DEFAULTS = {
   // Minutes between random pictures while the Home is on screen (#24); 0 is off, as up to 1.1.1,
   // and 0.5 is thirty seconds.
   backgroundEvery: 0,
+  // The video over the picture, off as up to 1.1.7; and the one stored, { rev, bytes }, written by its upload only.
+  videoBackground: false,
+  video: null,
   veil: 80,
   // How solid the clock, the weather with Home Assistant's line, the tiles and the selected tile are,
   // in percent: as up to 1.1.1 until changed.
@@ -255,6 +261,7 @@ function publicConfig(turn) {
   c.homeOnlyHere = remoteMode === 'open';
   c.hookStatus = hookState;
   c.appsGone = appsGone(config.tiles, appsCache);
+  c.video = videoStored();
   return c;
 }
 
@@ -362,6 +369,94 @@ function mineSizes() {
     [false, true].forEach(function (t) { try { n += fs.statSync(minePath(id, t)).size; } catch (e) {} });
     return { id: id, bytes: n };
   });
+}
+
+/* ---------- the video background ---------- */
+
+function videoPath(rev) { return path.join(VIDEO, 'video-' + rev + '.mp4'); }
+
+// The video stored, for the Home to play as a file; null when it is missing or cut short.
+function videoStored() {
+  var v = config && config.video;
+  try { return v && fs.statSync(videoPath(v.rev)).size === v.bytes ? { src: 'file://' + videoPath(v.rev), bytes: v.bytes } : null; } catch (e) { return null; }
+}
+
+// Anything but the video in the config goes, as what a cut upload left; not the upload going on.
+function cleanVideo() {
+  try {
+    fs.readdirSync(VIDEO).forEach(function (f) {
+      if (!(config.video && f === path.basename(videoPath(config.video.rev))) && !(receiving && f === 'upload.part')) fs.unlinkSync(path.join(VIDEO, f));
+    });
+  } catch (e) { if (e.code !== 'ENOENT') log('video: ' + e.message); }
+}
+
+// MP4 and MOV start with a box named ftyp.
+function isMp4(file) {
+  var b = Buffer.alloc ? Buffer.alloc(4) : new Buffer(4), fd = fs.openSync(file, 'r');
+  try { return fs.readSync(fd, b, 0, 4, 4) === 4 && b.toString('ascii') === 'ftyp'; } finally { fs.closeSync(fd); }
+}
+
+/*
+ * A video sent by the settings page: written to disk as it comes, and in the old one's place only once
+ * it is all there. A refusal still lets the rest of the body in, or the browser would not read the answer.
+ */
+var receiving = false;
+function receiveVideo(req, res) {
+  var size = req.headers['transfer-encoding'] ? 0 : +req.headers['content-length'], part = path.join(VIDEO, 'upload.part');
+  var out = null, came = false, over = false;
+  if (!(size > 0)) return send(res, 411, { ok: false, error: 'the size of the video is expected' });
+  if (receiving) return send(res, 409, { ok: false, error: 'another video is being sent' });
+  receiving = true;
+  function end(status, body) {
+    if (over) return;
+    over = true;
+    receiving = false;
+    if (out && status !== 200) {
+      req.unpipe(out);
+      out.destroy();
+      req.resume();
+      try { fs.unlinkSync(part); } catch (e) {}
+    }
+    send(res, status, body);
+  }
+  // A phone that goes away without a word: two minutes of nothing close the connection.
+  req.socket.setTimeout(2 * MINUTE);
+  req.on('end', function () { came = true; });
+  req.on('error', function () {});
+  req.on('close', function () {
+    if (came || over) return;
+    log('video: the upload was cut');
+    end(400, { ok: false, error: 'the upload was cut' });
+  });
+  freeSpace(function (free) {
+    if (over) return;
+    if (free === null || free - size < MIN_FREE) {
+      log('video refused: ' + (free === null ? 'free space unknown' : free + ' bytes free'));
+      return end(507, { ok: false, error: 'space', free: free, keepFree: MIN_FREE });
+    }
+    try { if (!fs.existsSync(VIDEO)) fs.mkdirSync(VIDEO, 493); } catch (e) { return end(500, { ok: false, error: e.message }); }
+    out = fs.createWriteStream(part, { mode: 420 }); // readable by the Home, which does not run as root
+    out.on('error', function (e) { end(500, { ok: false, error: e.message }); });
+    out.on('finish', function () {
+      if (over) return;
+      var was = config.video;
+      try {
+        if (fs.statSync(part).size !== size) return end(400, { ok: false, error: 'the upload was cut' });
+        if (!isMp4(part)) return end(400, { ok: false, error: 'an MP4 or MOV video is expected' });
+        var rev = crypto.randomBytes(4).toString('hex');
+        fs.renameSync(part, videoPath(rev));
+        config.video = { rev: rev, bytes: size };
+        saveConfig();
+      } catch (e) {
+        config.video = was;
+        cleanVideo();
+        return end(500, { ok: false, error: e.message });
+      }
+      cleanVideo();
+      end(200, { ok: true, config: publicConfig() });
+    });
+    req.pipe(out);
+  }, VIDEO);
 }
 
 /* ---------- the logos uploaded ---------- */
@@ -512,6 +607,7 @@ function validate(body, keyNames) {
     // One the app carries, or a picture uploaded.
     else if (k === 'preset') { if (PRESETS.indexOf(v) === -1 && mineIds().indexOf(v) === -1) return 'preset'; out[k] = v; }
     else if (k === 'randomBackground') { if (typeof v !== 'boolean') return 'randomBackground'; out[k] = v; }
+    else if (k === 'videoBackground') { if (typeof v !== 'boolean' || (v && !videoStored())) return 'videoBackground'; out[k] = v; }
     else if (k === 'backgroundEvery') { if ([0, 0.5, 1, 5, 10, 30, 60].indexOf(v) === -1) return 'backgroundEvery'; out[k] = v; }
     // The backgrounds a random pick may use, each once: the app's own and the pictures uploaded.
     else if (k === 'backgroundPool') {
@@ -1348,6 +1444,7 @@ function uninstall(removeApp, cb) {
       // Before DATA, which holds the LG's Home its entries fall back to.
       if (!setBinds(false)) log('uninstall: ' + KEYBINDS + ' cannot be read, left as it is');
       try { rmrf(DATA); } catch (e) { log('uninstall: ' + e.message); }
+      try { rmrf(VIDEO); } catch (e) { log('uninstall: ' + e.message); }
       try { rmrf(OWN); } catch (e) {} // not the TV installer's files: not left to it to remove
       try { fs.unlinkSync(KEY_TEST); } catch (e) {}
       Object.keys(remoteReaders).forEach(stopRemote);
@@ -2012,6 +2109,21 @@ function handle(req, res) {
     syncOwn();
     return send(res, 200, { ok: true, config: publicConfig() });
   }
+  // The room for a video, asked before it is sent; the video, in place of the last one; and taken away.
+  if (m === 'GET' && p === '/api/video') {
+    return freeSpace(function (free) { send(res, 200, { ok: true, free: free, keepFree: MIN_FREE }); }, VIDEO);
+  }
+  if (m === 'POST' && p === '/api/video') {
+    if (!postOk(req, 'video/mp4')) return send(res, 415, { ok: false, error: 'an MP4 or MOV video is expected' });
+    return receiveVideo(req, res);
+  }
+  if (m === 'DELETE' && p === '/api/video') {
+    config.video = null;
+    config.videoBackground = false;
+    saveConfig();
+    cleanVideo();
+    return send(res, 200, { ok: true, config: publicConfig() });
+  }
   // A logo of yours for tiles, chosen by the page for one; refused when it would leave less than MIN_FREE free.
   if (m === 'POST' && p === '/api/logo') {
     if (!postOk(req, 'image/png')) return send(res, 415, { ok: false, error: 'a PNG is expected' });
@@ -2103,6 +2215,7 @@ function serveSafely(req, res) {
 // cb(error, server, port) on the first free port from `port` to `last`.
 function listen(port, last, cb) {
   var server = http.createServer(serveSafely);
+  server.requestTimeout = 0; // from node 18 on a request has five minutes in all: too few for a large video
   var busy = function (e) {
     if (e.code !== 'EADDRINUSE' || port >= last) return cb(e);
     log('port ' + port + ' is in use by another program');
@@ -2151,6 +2264,7 @@ function start() {
   if (config.tvInput) inputStatus = 'active';
   try { migrate(); } catch (e) { log('background.jpg: ' + e.message); }
   syncOwn();
+  cleanVideo();
   // While another program has the port, the next free one of the ten after it.
   listen(config.port, Math.min(config.port + 10, 65535), function (e, server, port) {
     if (e) {
