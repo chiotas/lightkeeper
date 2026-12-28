@@ -94,13 +94,17 @@ su_davanti() {
 # a 55NANO796PC with webOS 6.5.3 (#23, 20/12), is no Back: the stop of the app in front is
 # not taken for one within 10 s of another app's launch. Not LG's Home, launched by sam
 # after a Back, nor Lightkeeper, nor the app that stops, which may be Backed out of soon.
-ritorno=0 lanciata= lanciata_t=0
+# Nor the app in front: that TV launches it again by itself (autoReload) between the launch of
+# the other app and the stop, which hid the other one up to 1.1.8. LG's Home in front within 10 s
+# of such a stop gets four seconds for the app launched to take its place.
+ritorno=0 lanciata= lanciata_t=0 passaggio=0
 su_evento() {
   case "$1" in
     launch)
-      case "$2" in "$APP"|com.webos.app.home|"") ;; *) lanciata=$2 lanciata_t=$4 ;; esac ;;
+      case "$2" in "$APP"|com.webos.app.home|""|"$prima") ;; *) lanciata=$2 lanciata_t=$4 ;; esac ;;
     stop)
       if [ "$2" = "$prima" ] && [ -n "$lanciata" ] && [ "$lanciata" != "$2" ] && [ $(( $4 - lanciata_t )) -le 10 ]; then
+        passaggio=$4
         diario "$2 closed after launching $lanciata: not a Back"
       elif [ "$2" = "$prima" ] && vera "$2" && acceso && set_to key '"home"'; then
         ritorno=$4
@@ -113,9 +117,11 @@ su_evento() {
          { [ $(( $4 - ritorno )) -le 3 ] || { [ -n "$prima" ] && [ "$prima" != "$APP" ] && [ "$prima" != "$2" ]; }; }; then
         ritorno=0
         diario "LG's Home ($1) after ${prima:-nothing}"
-        sopra_home
+        if [ $(( $4 - passaggio )) -gt 10 ]; then sopra_home
+        else sleep 4; [ "$(davanti)" = com.webos.app.home ] && sopra_home; fi
       fi
-      prima=$2 ;;
+      # Something is in front: the launch, and the change of app, are over.
+      prima=$2 lanciata= passaggio=0 ;;
   esac
 }
 # A pause in microseconds: BusyBox on webOS 6.5.3 has usleep, and its sleep takes

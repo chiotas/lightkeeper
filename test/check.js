@@ -460,6 +460,18 @@ assert.deepEqual(replayLife(amazoff.concat(['63 foreground amazon card'])), []);
 assert.deepEqual(replayLife(amazoff.concat(['63 foreground amazon card', '90 background amazon', '90 stop amazon'])), ['open (stop amazon)']);
 assert.deepEqual(replayLife(['50 foreground org.webosbrew.hbchannel card', '60 launch netflix', '61 stop org.webosbrew.hbchannel', '62 foreground netflix card']), []);
 assert.deepEqual(replayLife(['50 foreground com.amazoff.patcher card', '51 launch amazon', '62 stop com.amazoff.patcher']), ['open (stop com.amazoff.patcher)']);
+// As that TV's log has it (20/12): two apps launched, then the TV launches the app in front again by itself
+// (autoReload), and only then it stops. That launch is not the one that counts.
+var ricarica = ['50 foreground com.amazoff.patcher card', '62 launch amazon', '62 launch lovefilm', '62 launch com.amazoff.patcher', '62 stop com.amazoff.patcher'];
+assert.deepEqual(replayLife(ricarica.concat(['64 foreground amazon card'])), []);
+assert.deepEqual(replayLife(['50 foreground org.webosbrew.hbchannel card', '60 launch io.github.danzig666.ytnative',
+  '60 launch org.webosbrew.hbchannel', '60 stop org.webosbrew.hbchannel', '62 foreground io.github.danzig666.ytnative card']), []);
+// Back, from the app launched and from one the TV only launched again by itself, still opens Lightkeeper.
+assert.deepEqual(replayLife(ricarica.concat(['64 foreground amazon card', '66 launch amazon', '66 stop amazon'])), ['open (stop amazon)']);
+assert.deepEqual(replayLife(['50 foreground netflix card', '60 launch netflix', '60 stop netflix']), ['open (stop netflix)']);
+// LG's Home in between: left alone when the app launched has taken its place, covered when it stays.
+assert.deepEqual(replayLife(ricarica.concat(['63 front amazon', '63 foreground ' + LGHOME + ' card', '64 foreground amazon card'])), []);
+assert.deepEqual(replayLife(ricarica.concat(['63 front ' + LGHOME, '63 foreground ' + LGHOME + ' card'])), ['open (foreground ' + LGHOME + ')']);
 // LG's Home launched, or Lightkeeper, does not count as such a launch.
 assert.deepEqual(replayLife(['50 foreground amazon card', '55 launch ' + LGHOME, '56 stop amazon']), ['open (stop amazon)']);
 assert.deepEqual(replayLife(['50 foreground amazon card', '55 launch ' + LK, '56 stop amazon']), ['open (stop amazon)']);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Switching from one app to another no longer opens Lightkeeper, on TVs that start an app again in the background** ([#23](https://github.com/chiotas/lightkeeper/issues/23)). 1.1.3 did not fix it on the LG 55NANO796PC with webOS 6.5.3 it was reported on. There, as its log of 20 December shows, AmazOff launches Prime Video, then the TV launches AmazOff again by itself, in the background, and AmazOff stops. That second launch hid the first, so the stop was still taken for Back. A launch of the app in front no longer counts.
+  - Back pressed within ten seconds of an app that opened two at once, as AmazOff does, is taken for Back.
+  - If LG's Home shows between the two apps, Lightkeeper waits four seconds and opens over it only if it is still there.
+  - Tried in the checks, with the launches of that log: 1.1.8 opens Lightkeeper, this version does not. Not tried on that TV.
+
 ## 1.1.8 (27 December 2026)
 
 - **A video background**, asked for by users: a video of yours behind the clock and the tiles, muted, over and over. *Add a video*, in the settings under *Background*, sends it to the TV; the switch *Video background* is experimental and off until you turn it on. Off, the Home makes no video element, no timer and no request, and no folder is made on the TV until a video is sent.
