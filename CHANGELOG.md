@@ -1,11 +1,11 @@
 # Changelog
 
-## 1.1.9 (28 December 2026)
+## 1.1.9 (29 December 2026)
 
 - **Switching from one app to another no longer opens Lightkeeper, on TVs that start an app again in the background** ([#23](https://github.com/chiotas/lightkeeper/issues/23)). 1.1.3 did not fix it on the LG 55NANO796PC with webOS 6.5.3 it was reported on. There, as its log of 20 December shows, AmazOff launches Prime Video, then the TV launches AmazOff again by itself, in the background, and AmazOff stops. That second launch hid the first, so the stop was still taken for Back. A launch of the app in front no longer counts.
   - Back pressed within ten seconds of an app that opened two at once, as AmazOff does, is taken for Back.
   - If LG's Home shows between the two apps, Lightkeeper waits four seconds and opens over it only if it is still there.
-  - Tried in the checks, with the launches of that log: 1.1.8 opens Lightkeeper, this version does not. Not tried on that TV.
+  - Tried in the checks, with the launches of that log: 1.1.8 opens Lightkeeper, this version does not. On a C1 with webOS 6.5.3, which does not start apps again this way, going from the Homebrew Channel to Netflix and to YouTube stays there, and Back still opens Lightkeeper. Not tried on that TV.
 
 ## 1.1.8 (27 December 2026)
 
